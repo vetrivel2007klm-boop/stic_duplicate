@@ -3,19 +3,31 @@ import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, presentId, readJson, str } from "@/lib/server/http";
 import { dateOnly } from "@/lib/server/format";
 import type { InternshipStatus } from "@prisma/client";
-import { INTERNSHIP_LIST_INCLUDE, evaluateInternshipsAttendance, formatInternship } from "@/lib/server/internships";
+import { INTERNSHIP_LIST_INCLUDE, evaluateStudentAttendanceSummary, formatInternship } from "@/lib/server/internships";
+import { appCache } from "@/lib/server/tokens/cache";
 
 export async function GET(request: Request) {
   return handle("Failed to fetch internships", async () => {
     await requireUser(request, ["ADMIN", "MENTOR"]);
-    const internships = await prisma.internship.findMany({
-      include: INTERNSHIP_LIST_INCLUDE,
-      orderBy: { createdAt: "desc" },
-    });
-    const checksByInternship = await evaluateInternshipsAttendance(internships);
-    return Response.json(
-      await Promise.all(internships.map((i) => formatInternship(i, checksByInternship.get(i.id))))
+    const payload = await appCache.get(
+      "portal:internships:list",
+      20,
+      async () => {
+        const [internships, attendanceRows] = await Promise.all([
+          prisma.internship.findMany({
+            include: INTERNSHIP_LIST_INCLUDE,
+            orderBy: { createdAt: "desc" },
+          }),
+          prisma.attendance.findMany({
+            select: { studentId: true, date: true, status: true },
+          }),
+        ]);
+        const { checksByInternship } = await evaluateStudentAttendanceSummary([], internships, attendanceRows);
+        return Promise.all(internships.map((i) => formatInternship(i, checksByInternship.get(i.id))));
+      },
+      ["portal-read"]
     );
+    return Response.json(payload);
   });
 }
 

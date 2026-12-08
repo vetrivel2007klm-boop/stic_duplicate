@@ -437,13 +437,19 @@ export default function DashboardLayout({
   }
 
   return (
-    <div className="min-h-dvh bg-background">
-      <Sidebar />
-      <main className="lg:ml-[240px] min-h-dvh pt-14 lg:pt-0 pb-[env(safe-area-inset-bottom)]">
-        <div className={`container-fluid py-5 lg:py-6 mx-auto ${pathname.startsWith("/food") ? "max-w-[1500px]" : "max-w-[1100px]"}`}>
-          {children}
-        </div>
-      </main>
+    <div className="min-h-dvh bg-background relative">
+      <div className="portal-blue-bg" aria-hidden="true">
+        <div className="portal-blue-orb-1" />
+        <div className="portal-blue-orb-2" />
+      </div>
+      <div className="relative z-10">
+        <Sidebar />
+        <main className="lg:ml-[240px] min-h-dvh pt-14 lg:pt-0 pb-[env(safe-area-inset-bottom)]">
+          <div className={`container-fluid py-5 lg:py-6 mx-auto ${pathname.startsWith("/food") ? "max-w-[1500px]" : "max-w-[1100px]"}`}>
+            {children}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

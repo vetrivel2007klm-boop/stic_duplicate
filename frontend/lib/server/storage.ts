@@ -10,6 +10,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { appCache } from "./tokens/cache";
 
 /**
  * Object storage over the S3 API. MinIO is used for local development and
@@ -149,6 +150,7 @@ export async function uploadFile(
     await client.send(
       new PutObjectCommand({ Bucket: config.bucket, Key: key, Body: body, ContentType: contentType })
     );
+    appCache.invalidateTags([`storage:${key}`]);
     return key;
   } catch (error) {
     if (process.env.NODE_ENV === "production" && !isLocalEndpoint(config.endpoint)) {
@@ -186,9 +188,16 @@ export async function fileUrl(stored: string | null | undefined): Promise<string
   if (!key) return stored;
 
   const { signer, config } = getStorage();
-  return getSignedUrl(signer, new GetObjectCommand({ Bucket: config.bucket, Key: key }), {
-    expiresIn: config.signedUrlTtlSeconds,
-  });
+  const cacheKey = `signed-url:${config.bucket}:${key}`;
+  return appCache.get(
+    cacheKey,
+    Math.min(600, Math.max(60, Math.floor(config.signedUrlTtlSeconds / 2))),
+    () =>
+      getSignedUrl(signer, new GetObjectCommand({ Bucket: config.bucket, Key: key }), {
+        expiresIn: config.signedUrlTtlSeconds,
+      }),
+    [`storage:${key}`]
+  );
 }
 
 interface InternshipFileColumns {
@@ -229,6 +238,7 @@ export async function deleteFile(stored: string | null | undefined): Promise<voi
     if (!key) return;
     const { client, config } = getStorage();
     await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
+    appCache.invalidateTags([`storage:${key}`]);
   } catch (err) {
     console.warn("Could not remove previous stored file:", stored, err);
   }

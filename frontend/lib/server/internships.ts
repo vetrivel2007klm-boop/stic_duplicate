@@ -457,7 +457,8 @@ export async function generateAndSaveOfferLetter(
  */
 export async function generateAndSaveCompletionCertificate(
   internshipId: string,
-  uploadedBuffer?: Uint8Array
+  uploadedBuffer?: Uint8Array,
+  uploadMeta?: { filename?: string; contentType?: string }
 ): Promise<{ key: string; url: string | null }> {
   const internship = await prisma.internship.findUnique({
     where: { id: internshipId },
@@ -512,9 +513,22 @@ export async function generateAndSaveCompletionCertificate(
       endDate: internship.endDate,
     }));
 
+  const contentType = uploadMeta?.contentType || "application/pdf";
+  let ext = ".pdf";
+  if (contentType === "image/png") ext = ".png";
+  else if (contentType === "image/webp") ext = ".webp";
+  else if (contentType.startsWith("image/")) ext = ".jpg";
+  else if (uploadMeta?.filename) {
+    const dot = uploadMeta.filename.lastIndexOf(".");
+    if (dot >= 0) {
+      const candidateExt = uploadMeta.filename.slice(dot).toLowerCase();
+      if ([".pdf", ".png", ".jpg", ".jpeg", ".webp"].includes(candidateExt)) ext = candidateExt;
+    }
+  }
+
   // Deterministic filename per student overwrites in place so only 1 copy exists in storage.
-  const filename = `completion_certificate_${studentFileSlug(student, internship.stuId)}.pdf`;
-  const key = await uploadFile(STORAGE_DIRECTORIES.COMPLETION_CERTS, filename, pdf, "application/pdf");
+  const filename = `completion_certificate_${studentFileSlug(student, internship.stuId)}${ext}`;
+  const key = await uploadFile(STORAGE_DIRECTORIES.COMPLETION_CERTS, filename, pdf, contentType);
 
   await prisma.$transaction([
     prisma.internship.updateMany({

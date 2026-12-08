@@ -3,16 +3,30 @@ import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
 import { DEFAULT_MENTOR_PASSWORD, MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
+import { appCache } from "@/lib/server/tokens/cache";
 import { validateEmail, validateName, validatePhone } from "@/lib/validation";
 
 export async function GET(request: Request) {
   return handle("Failed to fetch mentors", async () => {
     await requireUser(request, ["ADMIN", "MENTOR"]);
-    const mentors = await prisma.mentor.findMany({
-      include: MENTOR_STUDENTS_INCLUDE,
-      orderBy: { name: "asc" },
-    });
-    return Response.json(await Promise.all(mentors.map(formatMentor)));
+    const payload = await appCache.get(
+      "portal:mentors:list",
+      20,
+      async () => {
+        const [mentors, attendanceRows] = await Promise.all([
+          prisma.mentor.findMany({
+            include: MENTOR_STUDENTS_INCLUDE,
+            orderBy: { name: "asc" },
+          }),
+          prisma.attendance.findMany({
+            select: { studentId: true, date: true, status: true },
+          }),
+        ]);
+        return Promise.all(mentors.map((mentor) => formatMentor(mentor, attendanceRows)));
+      },
+      ["portal-read"]
+    );
+    return Response.json(payload);
   });
 }
 

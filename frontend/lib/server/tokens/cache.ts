@@ -90,3 +90,7 @@ if (!globalCache._appCache) {
 }
 
 export const appCache = globalCache._appCache;
+
+export function invalidatePortalReadCache() {
+  appCache.invalidateTags(["portal-read"]);
+}

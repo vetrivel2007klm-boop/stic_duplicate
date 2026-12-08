@@ -2,20 +2,29 @@ import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
 import { formatProject } from "@/lib/server/projects";
+import { appCache } from "@/lib/server/tokens/cache";
 
 export async function GET(request: Request) {
   return handle("Failed to fetch projects", async () => {
     await requireUser(request, ["ADMIN", "MENTOR"]);
-    const projects = await prisma.project.findMany({
-      include: {
-        internships: {
-          where: { user: { student: { isNot: null } } },
-          select: { status: true },
-        },
+    const payload = await appCache.get(
+      "portal:projects:list",
+      20,
+      async () => {
+        const projects = await prisma.project.findMany({
+          include: {
+            internships: {
+              where: { user: { student: { isNot: null } } },
+              select: { status: true },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+        });
+        return projects.map(formatProject);
       },
-      orderBy: { createdAt: "desc" },
-    });
-    return Response.json(projects.map(formatProject));
+      ["portal-read"]
+    );
+    return Response.json(payload);
   });
 }
 

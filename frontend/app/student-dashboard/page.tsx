@@ -507,7 +507,12 @@ function StudentDashboardContent() {
   };
 
   return (
-    <div className="min-h-dvh bg-background pb-[env(safe-area-inset-bottom)]">
+    <div className="min-h-dvh bg-background relative pb-[env(safe-area-inset-bottom)]">
+      <div className="portal-blue-bg" aria-hidden="true">
+        <div className="portal-blue-orb-1" />
+        <div className="portal-blue-orb-2" />
+      </div>
+      <div className="relative z-10">
       {/* Header */}
       <header className="bg-white border-b border-border-light sticky top-0 z-50 shadow-sm pt-[env(safe-area-inset-top)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
@@ -1403,6 +1408,7 @@ function StudentDashboardContent() {
         type={alertModal.type}
         onClose={() => setAlertModal({ isOpen: false, message: "", type: "info" })}
       />
+      </div>
     </div>
   );
 }

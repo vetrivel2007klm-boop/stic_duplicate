@@ -1,13 +1,22 @@
 import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
+import { appCache } from "@/lib/server/tokens/cache";
 
 // "Organizations" in the API are stored as colleges.
 export async function GET(request: Request) {
   return handle("Failed to fetch organizations", async () => {
     await requireUser(request);
-    const colleges = await prisma.college.findMany({ orderBy: { collegeName: "asc" } });
-    return Response.json(colleges.map((c) => ({ id: c.id, collegename: c.collegeName })));
+    const payload = await appCache.get(
+      "portal:organizations",
+      300,
+      async () => {
+        const colleges = await prisma.college.findMany({ orderBy: { collegeName: "asc" } });
+        return colleges.map((c) => ({ id: c.id, collegename: c.collegeName }));
+      },
+      ["portal-read"]
+    );
+    return Response.json(payload);
   });
 }
 

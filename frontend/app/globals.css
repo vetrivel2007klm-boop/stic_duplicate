@@ -465,6 +465,58 @@ input, select, textarea {
   -webkit-backdrop-filter: blur(20px);
 }
 
+.animate-blue-gradient {
+  background: linear-gradient(-45deg, #092c6b, #0d47a1, #1565c0, #1e88e5, #0284c7);
+  background-size: 300% 300%;
+  animation: gradient-shift 12s ease infinite;
+}
+
+@keyframes blueAuraDrift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(28px, -18px, 0) scale(1.06); }
+}
+
+@keyframes blueAuraDriftAlt {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-24px, 20px, 0) scale(1.08); }
+}
+
+.portal-blue-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(1200px 600px at 10% -10%, rgba(33, 150, 243, 0.12), transparent 60%),
+    radial-gradient(900px 500px at 95% 10%, rgba(13, 71, 161, 0.10), transparent 60%),
+    var(--background);
+}
+
+.portal-blue-orb-1 {
+  position: absolute;
+  top: -120px;
+  right: -80px;
+  width: 440px;
+  height: 440px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(33, 150, 243, 0.22) 0%, rgba(13, 71, 161, 0.08) 45%, transparent 72%);
+  filter: blur(28px);
+  animation: blueAuraDrift 14s ease-in-out infinite;
+}
+
+.portal-blue-orb-2 {
+  position: absolute;
+  bottom: -140px;
+  left: -90px;
+  width: 420px;
+  height: 420px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(21, 101, 192, 0.18) 0%, rgba(2, 132, 199, 0.07) 48%, transparent 72%);
+  filter: blur(30px);
+  animation: blueAuraDriftAlt 16s ease-in-out infinite;
+}
+
 /* Mobile & touch-screen utilities (Android / iOS / Touch Windows) */
 @media (pointer: coarse) {
   .btn-primary,
@@ -483,7 +535,7 @@ input, select, textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
+  *:not(.animate-blue-gradient),
   *::before,
   *::after {
     animation-duration: 0.01ms !important;

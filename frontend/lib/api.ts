@@ -2,7 +2,7 @@ import { Student, AttendanceLog, Project, ProjectStudent, InternshipRecord, Stud
 
 import { Mentor } from "@/lib/types";
 import { API_BASE, apiUrl } from "@/lib/apiConfig";
-const API_REQUEST_TIMEOUT_MS = 15_000;
+const API_REQUEST_TIMEOUT_MS = 45_000;
 const nativeFetch = globalThis.fetch.bind(globalThis);
 
 export const DB_UPDATED_EVENT = "stic-db-updated";
@@ -464,22 +464,25 @@ export const api = {
   // ── STUDENTS ──────────────────────────────────────────────
 
   async getStudents(): Promise<Student[]> {
-    const res = await apiFetch(`${API_BASE}/students/active/internships`, {
-      headers: getAuthHeaders(),
+    return cachedGet("students:active", 15_000, async () => {
+      const res = await apiFetch(`${API_BASE}/students/active/internships`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) throw await getResponseError(res, "Failed to fetch students");
+      const data: BackendStudent[] = await res.json();
+      return data.map(transformStudent);
     });
-    if (!res.ok) throw await getResponseError(res, "Failed to fetch students");
-    const data: BackendStudent[] = await res.json();
-    
-    return data.map(transformStudent);
   },
 
   async getMentorStudents(): Promise<Student[]> {
-    const res = await fetch(`${API_BASE}/mentor/students`, {
-      headers: getAuthHeaders(),
+    return cachedGet("mentor:students", 15_000, async () => {
+      const res = await fetch(`${API_BASE}/mentor/students`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) throw await getResponseError(res, 'Failed to fetch assigned students');
+      const data: BackendStudent[] = await res.json();
+      return data.map(transformStudent);
     });
-    if (!res.ok) throw await getResponseError(res, 'Failed to fetch assigned students');
-    const data: BackendStudent[] = await res.json();
-    return data.map(transformStudent);
   },
 
   async assignStudentMentor(studentId: string, mentorId: string | null): Promise<Student> {

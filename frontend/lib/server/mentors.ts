@@ -30,14 +30,18 @@ export type MentorWithStudents = Mentor & {
   students?: Prisma.MentorGetPayload<{ include: typeof MENTOR_STUDENTS_INCLUDE }>["students"];
 };
 
-export async function formatMentor(mentor: MentorWithStudents) {
+export async function formatMentor(
+  mentor: MentorWithStudents,
+  prefetchedAttendance?: Array<{ studentId: string; date: Date; status: boolean }>
+) {
   const students = mentor.students || [];
   const latestInternships = students
     .map((s) => s.user?.internships?.[0])
     .filter((i): i is NonNullable<typeof i> => Boolean(i));
   const { statsByUser, checksByInternship } = await evaluateStudentAttendanceSummary(
     students.map((s) => s.userId),
-    latestInternships
+    latestInternships,
+    prefetchedAttendance
   );
 
   const formattedStudents = await Promise.all(
