@@ -19,31 +19,58 @@ function isDatabaseUnavailable(error: unknown): boolean {
   );
 }
 
+function withTimingHeaders(response: Response, durationMs: number): Response {
+  const rounded = Math.max(0, Math.round(durationMs));
+  if (rounded > 1500) {
+    console.warn(`[Perf] Slow API response: ${rounded}ms (HTTP ${response.status})`);
+  }
+  try {
+    response.headers.set("X-Response-Time", `${rounded}ms`);
+    response.headers.set("Server-Timing", `app;dur=${rounded}`);
+    return response;
+  } catch {
+    const headers = new Headers(response.headers);
+    headers.set("X-Response-Time", `${rounded}ms`);
+    headers.set("Server-Timing", `app;dur=${rounded}`);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+}
+
 /**
  * Runs a route handler body and converts thrown errors into the `{ detail }`
  * JSON shape the frontend expects. Unknown errors are logged and reported with
  * the route's fallback message instead of leaking internals.
  */
 export async function handle(fallback: string, run: () => Promise<Response>): Promise<Response> {
+  const startedAt = performance.now();
   try {
-    return await run();
+    return withTimingHeaders(await run(), performance.now() - startedAt);
   } catch (error) {
+    const elapsed = performance.now() - startedAt;
     if (error instanceof HttpError) {
-      return Response.json({ detail: error.message }, { status: error.status });
+      return withTimingHeaders(Response.json({ detail: error.message }, { status: error.status }), elapsed);
     }
     if (isDatabaseUnavailable(error)) {
-      return Response.json(
-        { detail: "Database is unavailable. Start PostgreSQL and try again." },
-        { status: 503 }
+      return withTimingHeaders(
+        Response.json({ detail: "Database is unavailable. Start PostgreSQL and try again." }, { status: 503 }),
+        elapsed
       );
     }
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       // P2025: the record to update/delete does not exist. P2023: malformed id (e.g. not a UUID).
-      if (error.code === "P2025") return Response.json({ detail: "Record not found" }, { status: 404 });
-      if (error.code === "P2023") return Response.json({ detail: "Invalid identifier" }, { status: 400 });
+      if (error.code === "P2025") {
+        return withTimingHeaders(Response.json({ detail: "Record not found" }, { status: 404 }), elapsed);
+      }
+      if (error.code === "P2023") {
+        return withTimingHeaders(Response.json({ detail: "Invalid identifier" }, { status: 400 }), elapsed);
+      }
     }
     console.error(`${fallback}:`, error);
-    return Response.json({ detail: fallback }, { status: 500 });
+    return withTimingHeaders(Response.json({ detail: fallback }, { status: 500 }), elapsed);
   }
 }
 

@@ -26,6 +26,10 @@ export default function LoginPage() {
 
   useEffect(() => {
     const checkExistingAuth = async () => {
+      if (!localStorage.getItem("token")) {
+        setCheckingAuth(false);
+        return;
+      }
       const isValid = await api.verifyToken();
       if (isValid) {
         const savedRole = localStorage.getItem("role") || "ADMIN";

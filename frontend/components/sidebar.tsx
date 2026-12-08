@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useApp } from "@/lib/store";
+import { clearClientSessionCache } from "@/lib/api";
 import {
   Users,
   UserCheck,
@@ -87,13 +88,14 @@ export default function Sidebar() {
   }, [mobileOpen]);
 
   const handleLogout = () => {
+    clearClientSessionCache();
     localStorage.removeItem("token");
     localStorage.removeItem("studentToken");
     localStorage.removeItem("role");
     localStorage.removeItem("studentName");
     localStorage.removeItem("user");
     dispatch({ type: "LOGOUT" });
-    router.push("/login");
+    router.replace("/login");
   };
 
   const sidebarContent = (

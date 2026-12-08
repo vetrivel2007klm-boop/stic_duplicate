@@ -8,6 +8,15 @@ const nativeFetch = globalThis.fetch.bind(globalThis);
 export const DB_UPDATED_EVENT = "stic-db-updated";
 const getResponseCache = new Map<string, { expiresAt: number; data: unknown }>();
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
+let verifiedTokenCache: { token: string; expiresAt: number } | null = null;
+let inFlightVerifyToken: { token: string; promise: Promise<boolean> } | null = null;
+
+export function clearClientSessionCache() {
+  getResponseCache.clear();
+  inFlightGetRequests.clear();
+  verifiedTokenCache = null;
+  inFlightVerifyToken = null;
+}
 
 function cacheScopeKey(key: string): string {
   const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -37,10 +46,10 @@ async function cachedGet<T>(key: string, ttlMs: number, fetcher: () => Promise<T
   return promise;
 }
 
-export function notifyDbUpdated() {
+export function notifyDbUpdated(detail?: { skipStudents?: boolean }) {
   getResponseCache.clear();
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(DB_UPDATED_EVENT));
+    window.dispatchEvent(new CustomEvent(DB_UPDATED_EVENT, { detail }));
   }
 }
 
@@ -71,7 +80,11 @@ async function apiFetch(
       !url.includes("/login") &&
       !url.includes("/auth/verify")
     ) {
-      notifyDbUpdated();
+      const isDirectStudentMutation =
+        (method === "DELETE" && /\/api\/students\/[^/]+$/.test(url)) ||
+        (method === "POST" && /\/api\/students$/.test(url)) ||
+        (method === "PUT" && /\/api\/students\/[^/]+\/with-internship$/.test(url));
+      notifyDbUpdated(isDirectStudentMutation ? { skipStudents: true } : undefined);
     }
 
     return response;
@@ -107,6 +120,7 @@ async function getResponseError(response: Response, fallback: string): Promise<E
       : fallback;
 
   if (response.status === 401) {
+    clearClientSessionCache();
     if (typeof window !== 'undefined') {
       localStorage.removeItem('token');
       localStorage.removeItem('role');
@@ -244,14 +258,33 @@ export const api = {
   async verifyToken(): Promise<boolean> {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     if (!token) return false;
-    try {
-      const res = await apiFetch(`${API_BASE}/auth/verify`, {
-        headers: getAuthHeaders(),
-      });
-      return res.ok;
-    } catch {
-      return false;
+    if (verifiedTokenCache && verifiedTokenCache.token === token && verifiedTokenCache.expiresAt > Date.now()) {
+      return true;
     }
+    if (inFlightVerifyToken && inFlightVerifyToken.token === token) {
+      return inFlightVerifyToken.promise;
+    }
+    const promise = (async () => {
+      try {
+        const res = await apiFetch(`${API_BASE}/auth/verify`, {
+          headers: getAuthHeaders(),
+        });
+        if (res.ok) {
+          verifiedTokenCache = { token, expiresAt: Date.now() + 30_000 };
+          return true;
+        }
+        verifiedTokenCache = null;
+        return false;
+      } catch {
+        return false;
+      } finally {
+        if (inFlightVerifyToken?.token === token) {
+          inFlightVerifyToken = null;
+        }
+      }
+    })();
+    inFlightVerifyToken = { token, promise };
+    return promise;
   },
 
   async login(identifier: string, password: string): Promise<{ 
@@ -278,7 +311,11 @@ export const api = {
       const error = await res.json().catch(() => ({ detail: "Login failed" }));
       throw new Error(error.detail || "Invalid credentials");
     }
-    return res.json();
+    const payload = await res.json();
+    if (payload?.access_token) {
+      verifiedTokenCache = { token: payload.access_token, expiresAt: Date.now() + 30_000 };
+    }
+    return payload;
   },
 
   // ── PROJECTS ──────────────────────────────────────────────
@@ -1059,7 +1096,11 @@ export const api = {
       const error = await res.json().catch(() => ({ detail: "Login failed" }));
       throw new Error(error.detail || "Invalid credentials");
     }
-    return res.json();
+    const payload = await res.json();
+    if (payload?.access_token) {
+      verifiedTokenCache = { token: payload.access_token, expiresAt: Date.now() + 30_000 };
+    }
+    return payload;
   },
 
   async getStudentProfile(): Promise<{

@@ -4,7 +4,7 @@ import { Suspense, useState, useEffect, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { InternshipRecord } from "@/lib/types";
-import { api } from "@/lib/api";
+import { api, clearClientSessionCache } from "@/lib/api";
 import { validatePassword } from "@/lib/validation";
 import { useLiveSync } from "@/lib/store";
 import {
@@ -164,10 +164,13 @@ function StudentDashboardContent() {
   useLiveSync(loadData);
 
   const handleLogout = () => {
+    clearClientSessionCache();
     localStorage.removeItem("studentToken");
     localStorage.removeItem("token");
+    localStorage.removeItem("role");
     localStorage.removeItem("studentName");
-    router.replace("/student-login");
+    localStorage.removeItem("user");
+    router.replace("/login");
   };
 
   const handleUploadSignedOffer = async (e: React.ChangeEvent<HTMLInputElement>) => {

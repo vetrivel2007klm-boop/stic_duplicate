@@ -98,7 +98,7 @@ export default function DashboardLayout({
 
   const handleLogout = () => {
     dispatch({ type: "LOGOUT" });
-    router.push("/login");
+    router.replace("/login");
   };
 
   const handleMentorPasswordChange = async (e: React.FormEvent) => {

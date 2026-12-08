@@ -8,6 +8,7 @@ import { HttpError, handle, optionalInt, presentId, readJson, str } from "./http
 import { generateAndSaveOfferLetter } from "./internships";
 import { sendStudentWelcomeEmail } from "./email";
 import { STUDENT_FORMAT_INCLUDE, formatStudent } from "./format";
+import { appCache } from "./tokens/cache";
 import { calculateInternshipDays, formatDepartmentShort, toRomanYear } from "@/lib/studentDisplay";
 import { validateEmail, validateName, validatePhone, validateRegNo, validateStudentIdForCollege, validateUniversityRollNo } from "@/lib/validation";
 
@@ -43,38 +44,56 @@ export function placeholderEmail(identifier: string): string {
   return `${identifier.toLowerCase()}@sairamtap.edu.in`;
 }
 
+function getCachedDepartments() {
+  return appCache.get("ref:departments", 300, () =>
+    prisma.department.findMany({ select: { id: true, deptName: true } })
+  );
+}
+
+function getCachedColleges() {
+  return appCache.get("ref:colleges", 300, () =>
+    prisma.college.findMany({ select: { id: true, collegeName: true } })
+  );
+}
+
 export async function resolveDepartmentId(value: unknown, caseInsensitive = false): Promise<string | null> {
   const id = presentId(value);
   if (!id) return null;
-  // Only compare against the UUID column when the value is a UUID; Postgres rejects anything else.
-  const department = await prisma.department.findFirst({
-    where: {
-      OR: [
-        ...(isUuid(id) ? [{ id }] : []),
-        { deptName: caseInsensitive ? { equals: id, mode: "insensitive" as const } : id },
-      ],
-    },
-  });
-  if (department) return department.id;
-
-  const allDepts = await prisma.department.findMany();
+  const allDepts = await getCachedDepartments();
+  if (isUuid(id)) {
+    const byId = allDepts.find((d) => d.id === id);
+    if (byId) return byId.id;
+  }
   const normalizedTarget = id.toLowerCase();
+  const byName = allDepts.find((d) =>
+    caseInsensitive ? d.deptName.toLowerCase() === normalizedTarget : d.deptName === id
+  );
+  if (byName) return byName.id;
+
   const shortMatch = allDepts.find((d) => formatDepartmentShort(d.deptName).toLowerCase() === normalizedTarget);
   return shortMatch?.id ?? null;
 }
 
-export async function resolveCollegeId(value: unknown, caseInsensitive = false): Promise<string | null> {
+export async function resolveCollegeRecord(
+  value: unknown,
+  caseInsensitive = false
+): Promise<{ id: string; collegeName: string } | null> {
   const id = presentId(value);
   if (!id) return null;
-  const college = await prisma.college.findFirst({
-    where: {
-      OR: [
-        ...(isUuid(id) ? [{ id }] : []),
-        { collegeName: caseInsensitive ? { equals: id, mode: "insensitive" as const } : id },
-      ],
-    },
-  });
-  return college?.id ?? null;
+  const allColleges = await getCachedColleges();
+  if (isUuid(id)) {
+    const byId = allColleges.find((c) => c.id === id);
+    if (byId) return byId;
+  }
+  const normalizedTarget = id.toLowerCase();
+  const byName = allColleges.find((c) =>
+    caseInsensitive ? c.collegeName.toLowerCase() === normalizedTarget : c.collegeName === id
+  );
+  return byName ?? null;
+}
+
+export async function resolveCollegeId(value: unknown, caseInsensitive = false): Promise<string | null> {
+  return (await resolveCollegeRecord(value, caseInsensitive))?.id ?? null;
 }
 
 /** POST /students and POST /students/with-internship. */
@@ -109,10 +128,10 @@ export function handleCreateStudent(request: Request): Promise<Response> {
 
     const initialPassword = registrationNumber || identifier || "123456";
 
-    const [passwordHash, deptId, clgId, mentorId] = await Promise.all([
+    const [passwordHash, deptId, resolvedCollege, mentorId] = await Promise.all([
       bcrypt.hash(initialPassword, 10),
       rawDept && isUuid(rawDept) ? Promise.resolve(rawDept) : resolveDepartmentId(body.deptid),
-      rawCollege && isUuid(rawCollege) ? Promise.resolve(rawCollege) : resolveCollegeId(body.collegename),
+      resolveCollegeRecord(body.collegename),
       mentorRef
         ? isUuid(mentorRef)
           ? Promise.resolve(mentorRef)
@@ -121,10 +140,9 @@ export function handleCreateStudent(request: Request): Promise<Response> {
               .then((m) => m?.mid ?? null)
         : Promise.resolve(null),
     ]);
+    const clgId = resolvedCollege?.id ?? (rawCollege && isUuid(rawCollege) ? rawCollege : null);
 
-    const resolvedCollegeName = clgId
-      ? (await prisma.college.findUnique({ where: { id: clgId }, select: { collegeName: true } }))?.collegeName
-      : str(body.collegename);
+    const resolvedCollegeName = resolvedCollege?.collegeName ?? str(body.collegename);
     const collegeIdCheck = validateStudentIdForCollege(registrationNumber, resolvedCollegeName);
     if (!collegeIdCheck.valid) throw new HttpError(400, collegeIdCheck.error);
 

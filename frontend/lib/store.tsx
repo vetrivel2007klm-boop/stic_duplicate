@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { Student, AttendanceLog } from "./types";
-import { api, DB_UPDATED_EVENT } from "./api";
+import { api, clearClientSessionCache, DB_UPDATED_EVENT } from "./api";
 
 interface AppState {
   isAuthenticated: boolean;
@@ -29,6 +29,7 @@ function reducer(state: AppState, action: Action): AppState {
     case "LOGIN":
       return { ...state, isAuthenticated: true };
     case "LOGOUT":
+      clearClientSessionCache();
       localStorage.removeItem("token");
       localStorage.removeItem("studentToken");
       localStorage.removeItem("role");
@@ -142,7 +143,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!state.isAuthenticated) return;
 
     let lastSyncAt = 0;
-    const syncStudents = () => {
+    const syncStudents = (event?: Event) => {
+      const custom = event as CustomEvent<{ skipStudents?: boolean }> | undefined;
+      if (custom?.detail?.skipStudents) return;
       const now = Date.now();
       if (now - lastSyncAt < 350) return;
       lastSyncAt = now;
@@ -225,7 +228,9 @@ export function useLiveSync(
   options?: { pollMs?: number }
 ) {
   const refreshRef = useRef(onRefresh);
-  refreshRef.current = onRefresh;
+  useEffect(() => {
+    refreshRef.current = onRefresh;
+  }, [onRefresh]);
   const pollMs = options?.pollMs ?? 30000;
 
   useEffect(() => {

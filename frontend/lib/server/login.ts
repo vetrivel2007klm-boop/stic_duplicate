@@ -17,14 +17,17 @@ export function handleLogin(request: Request): Promise<Response> {
       throw new HttpError(400, "Email/RegNo and password are required");
     }
 
+    const where = loginId.includes("@")
+      ? { email: { equals: loginId, mode: "insensitive" as const } }
+      : {
+          OR: [
+            { student: { is: { regNo: { equals: loginId, mode: "insensitive" as const } } } },
+            { student: { is: { idNo: { equals: loginId, mode: "insensitive" as const } } } },
+          ],
+        };
+
     const user = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: { equals: loginId, mode: "insensitive" } },
-          { student: { is: { regNo: { equals: loginId, mode: "insensitive" } } } },
-          { student: { is: { idNo: { equals: loginId, mode: "insensitive" } } } },
-        ],
-      },
+      where,
       include: { student: true, mentor: true },
     });
 

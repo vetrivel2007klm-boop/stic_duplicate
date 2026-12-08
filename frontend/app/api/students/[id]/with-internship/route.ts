@@ -79,13 +79,11 @@ export async function PUT(request: Request, { params }: Params) {
     const requestedDays = optionalInt(body.duration_days ?? body.number_of_days ?? body.durationDays);
     const nextDeptId = presentId(body.deptid) ?? student.deptId;
     const nextClgId = presentId(body.collegename) ?? student.clgId;
-    const resolvedCollege = nextClgId
-      ? await prisma.college.findUnique({ where: { id: nextClgId }, select: { collegeName: true } })
-      : null;
-    const collegeIdCheck = validateStudentIdForCollege(
-      nextRegNo,
-      resolvedCollege?.collegeName ?? student.college?.collegeName
-    );
+    const resolvedCollegeName =
+      nextClgId && nextClgId !== student.clgId
+        ? (await prisma.college.findUnique({ where: { id: nextClgId }, select: { collegeName: true } }))?.collegeName
+        : student.college?.collegeName;
+    const collegeIdCheck = validateStudentIdForCollege(nextRegNo, resolvedCollegeName);
     if (!collegeIdCheck.valid) throw new HttpError(400, collegeIdCheck.error);
 
     const mentorIdProvided = body.mentor_id !== undefined || body.mentorId !== undefined;
