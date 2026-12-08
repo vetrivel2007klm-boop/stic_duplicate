@@ -5,7 +5,7 @@ import { assertMentorAssigned, studentIdFilter } from "@/lib/server/access";
 import { STUDENT_FORMAT_INCLUDE, dateOnly, formatStudent } from "@/lib/server/format";
 import { generateAndSaveOfferLetter } from "@/lib/server/internships";
 import { throwStudentUniqueError } from "@/lib/server/students";
-import { calculateInternshipDays, toRomanYear } from "@/lib/studentDisplay";
+import { addInternshipWorkingDaysDate, calculateInternshipDays, toRomanYear } from "@/lib/studentDisplay";
 import { validateEmail, validateName, validatePhone, validateRegNo, validateStudentIdForCollege, validateUniversityRollNo } from "@/lib/validation";
 
 type Params = { params: Promise<{ id: string }> };
@@ -108,7 +108,7 @@ export async function PUT(request: Request, { params }: Params) {
       ? new Date(endDate)
       : existing
         ? existing.endDate
-        : new Date(nextStart.getTime() + Math.max(0, daysFallback - 1) * 24 * 60 * 60 * 1000);
+        : addInternshipWorkingDaysDate(nextStart, daysFallback);
     const nextDurationDays = existing
       ? requestedDays !== undefined
         ? requestedDays

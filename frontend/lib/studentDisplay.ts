@@ -103,7 +103,54 @@ export function toRomanYear(year?: string | null): string {
   return ROMAN_YEAR_MAP[trimmed.toLowerCase()] || trimmed;
 }
 
-/** Computes inclusive calendar days between two dates (defaults to 15 when dates are missing). */
+function parseDateUtc(v: Date | string): Date {
+  if (v instanceof Date) {
+    return new Date(Date.UTC(v.getUTCFullYear(), v.getUTCMonth(), v.getUTCDate()));
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v).trim());
+  if (m) {
+    return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  }
+  const parsed = new Date(v);
+  return Number.isNaN(parsed.getTime())
+    ? parsed
+    : new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate()));
+}
+
+function formatUtcYmd(dt: Date): string {
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+/**
+ * Adds N working days (Mon-Fri, excluding Saturday and Sunday) starting inclusively from startDate.
+ * Example: 15 working days from Tuesday Dec 8 skips Sat/Sun weekends and ends on Monday Dec 28.
+ */
+export function addInternshipWorkingDays(startDate: Date | string, workingDays: number): string {
+  const s = parseDateUtc(startDate);
+  if (Number.isNaN(s.getTime())) {
+    return typeof startDate === "string" ? startDate : "";
+  }
+  const target = Number.isFinite(workingDays) && workingDays > 0 ? Math.round(workingDays) : 15;
+  const cursor = new Date(s.getTime());
+  let counted = 0;
+
+  while (true) {
+    const day = cursor.getUTCDay();
+    if (day !== 0 && day !== 6) {
+      counted++;
+      if (counted >= target) break;
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return formatUtcYmd(cursor);
+}
+
+/** Date wrapper around addInternshipWorkingDays for server-side DB writes. */
+export function addInternshipWorkingDaysDate(startDate: Date | string, workingDays: number): Date {
+  return new Date(addInternshipWorkingDays(startDate, workingDays));
+}
+
+/** Computes inclusive working days (Mon-Fri, excluding Saturday & Sunday) between two dates. */
 export function calculateInternshipDays(
   startDate?: Date | string | null,
   endDate?: Date | string | null,
@@ -113,14 +160,18 @@ export function calculateInternshipDays(
     return Math.round(explicitDays);
   }
   if (!startDate || !endDate) return 15;
-  const parse = (v: Date | string) => {
-    if (v instanceof Date) return new Date(v.getFullYear(), v.getMonth(), v.getDate());
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v).trim());
-    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(v);
-  };
-  const s = parse(startDate);
-  const e = parse(endDate);
-  if (isNaN(s.getTime()) || isNaN(e.getTime())) return 15;
-  const diff = Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-  return diff > 0 ? diff : 15;
+  const s = parseDateUtc(startDate);
+  const e = parseDateUtc(endDate);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || e < s) return 15;
+
+  let working = 0;
+  const cursor = new Date(s.getTime());
+  while (cursor <= e) {
+    const day = cursor.getUTCDay();
+    if (day !== 0 && day !== 6) {
+      working++;
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return working > 0 ? working : 15;
 }

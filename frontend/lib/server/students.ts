@@ -9,7 +9,7 @@ import { generateAndSaveOfferLetter } from "./internships";
 import { sendStudentWelcomeEmail } from "./email";
 import { STUDENT_FORMAT_INCLUDE, formatStudent } from "./format";
 import { appCache } from "./tokens/cache";
-import { calculateInternshipDays, formatDepartmentShort, toRomanYear } from "@/lib/studentDisplay";
+import { addInternshipWorkingDaysDate, calculateInternshipDays, formatDepartmentShort, toRomanYear } from "@/lib/studentDisplay";
 import { validateEmail, validateName, validatePhone, validateRegNo, validateStudentIdForCollege, validateUniversityRollNo } from "@/lib/validation";
 
 /** Maps Prisma P2002 unique-constraint violations to a clear 400 error per field. */
@@ -160,7 +160,7 @@ export function handleCreateStudent(request: Request): Promise<Response> {
       const defaultDays = requestedDays && requestedDays > 0 ? requestedDays : 15;
       const end = endDate
         ? new Date(endDate)
-        : new Date(start.getTime() + Math.max(0, defaultDays - 1) * 24 * 60 * 60 * 1000);
+        : addInternshipWorkingDaysDate(start, defaultDays);
       const durationDays = calculateInternshipDays(start, end, requestedDays);
 
       const createdUser = await prisma.user.create({

@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
-import { HttpError, handle, presentId, readJson, str } from "@/lib/server/http";
+import { HttpError, handle, optionalInt, presentId, readJson, str } from "@/lib/server/http";
 import { dateOnly } from "@/lib/server/format";
+import { addInternshipWorkingDaysDate, calculateInternshipDays } from "@/lib/studentDisplay";
 import type { InternshipStatus } from "@prisma/client";
 import { INTERNSHIP_LIST_INCLUDE, evaluateStudentAttendanceSummary, formatInternship } from "@/lib/server/internships";
 import { appCache } from "@/lib/server/tokens/cache";
@@ -44,14 +45,21 @@ export async function POST(request: Request) {
     if (body.status === "COMPELETED" || body.state === "Nil") status = "COMPELETED";
     const startDate = str(body.start_date);
     const endDate = str(body.end_date);
+    const requestedDays = optionalInt(body.duration_days ?? body.number_of_days ?? body.durationDays);
+    const start = startDate ? new Date(startDate) : new Date();
+    const end = endDate
+      ? new Date(endDate)
+      : addInternshipWorkingDaysDate(start, requestedDays && requestedDays > 0 ? requestedDays : 15);
+    const durationDays = calculateInternshipDays(start, end, requestedDays);
 
     const internship = await prisma.internship.create({
       data: {
         stuId: userId,
         projectId: presentId(body.project_id) ?? null,
         stipend: Boolean(body.stipend),
-        startDate: startDate ? new Date(startDate) : new Date(),
-        endDate: endDate ? new Date(endDate) : null,
+        startDate: start,
+        endDate: end,
+        durationDays,
         status,
       },
     });

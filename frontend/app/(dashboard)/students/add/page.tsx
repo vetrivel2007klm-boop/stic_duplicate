@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { ArrowLeft, Save, UserPlus, Loader2, Briefcase, Calendar } from "lucide-react";
 import Link from "next/link";
 import AlertModal from "@/components/AlertModal";
-import { calculateInternshipDays, formatDepartmentShort } from "@/lib/studentDisplay";
+import { addInternshipWorkingDays, calculateInternshipDays, formatDepartmentShort } from "@/lib/studentDisplay";
 import {
   findStudentDuplicateError,
   sanitizePhoneInput,
@@ -20,20 +20,13 @@ import {
 } from "@/lib/validation";
 import type { Mentor, Project } from "@/lib/types";
 
-function addDaysYmd(ymd: string, deltaDays: number): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd.trim());
-  if (!m) return ymd;
-  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays);
-  if (isNaN(dt.getTime())) return ymd;
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-}
-
 export default function AddStudentPage() {
   const router = useRouter();
   const { state, dispatch } = useApp();
 
-  const initialStart = new Date().toISOString().split("T")[0];
-  const initialEnd = addDaysYmd(initialStart, 14);
+  const now = new Date();
+  const initialStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const initialEnd = addInternshipWorkingDays(initialStart, 15);
 
   const [form, setForm] = useState({
     name: "",
@@ -120,12 +113,12 @@ export default function AddStudentPage() {
         updated.duration_days = digits;
         const parsed = Number(digits);
         if (parsed > 0 && prev.start_date) {
-          updated.end_date = addDaysYmd(prev.start_date, parsed - 1);
+          updated.end_date = addInternshipWorkingDays(prev.start_date, parsed);
         }
       } else if (name === "start_date") {
         const parsed = Number(prev.duration_days);
         if (parsed > 0 && value) {
-          updated.end_date = addDaysYmd(value, parsed - 1);
+          updated.end_date = addInternshipWorkingDays(value, parsed);
         }
       } else if (name === "end_date" && prev.start_date && value) {
         updated.duration_days = String(calculateInternshipDays(prev.start_date, value));

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useLiveSync } from "@/lib/store";
 import { api, peekCachedGet, setCachedGet } from "@/lib/api";
+import { addInternshipWorkingDays, calculateInternshipDays } from "@/lib/studentDisplay";
 import { InternshipRecord, Project } from "@/lib/types";
 import {
   Search,
@@ -521,9 +522,18 @@ export default function InternshipsPage() {
                   <input
                     type="date"
                     value={formData.start_date}
-                    onChange={(e) =>
-                      setFormData({ ...formData, start_date: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      const currentWorkingDays =
+                        formData.start_date && formData.end_date
+                          ? calculateInternshipDays(formData.start_date, formData.end_date)
+                          : 15;
+                      setFormData({
+                        ...formData,
+                        start_date: nextStart,
+                        end_date: nextStart ? addInternshipWorkingDays(nextStart, currentWorkingDays) : formData.end_date,
+                      });
+                    }}
                     className="input-field text-[13px]"
                     required
                   />
