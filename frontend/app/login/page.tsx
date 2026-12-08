@@ -115,18 +115,23 @@ export default function LoginPage() {
 
   if (checkingAuth) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-background">
+      <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="w-8 h-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-dvh flex flex-col lg:flex-row overflow-x-hidden pb-[env(safe-area-inset-bottom)]">
+    <div className="min-h-screen flex flex-col lg:flex-row overflow-hidden">
       {/* Left Panel - Immersive Hero */}
       <div className="relative lg:w-[58%] min-h-[280px] lg:min-h-screen overflow-hidden">
-        {/* Animated Blue Gradient Background */}
-        <div className="absolute inset-0 animate-blue-gradient" />
+        {/* Gradient Background */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background: "linear-gradient(135deg, #0D47A1 0%, #1565C0 35%, #1976D2 65%, #1E88E5 100%)",
+          }}
+        />
 
         {/* Animated Grid Pattern */}
         <div className="absolute inset-0 opacity-[0.07]">
