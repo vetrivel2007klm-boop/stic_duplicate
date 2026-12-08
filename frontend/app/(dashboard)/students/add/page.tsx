@@ -297,7 +297,7 @@ export default function AddStudentPage() {
                 value={form.name}
                 onChange={handleChange}
                 className="input-field"
-                placeholder="e.g., John Doe"
+                placeholder="Enter full name"
                 required
                 disabled={saving || loadingData}
               />
@@ -326,7 +326,7 @@ export default function AddStudentPage() {
                   }));
                 }}
                 className="input-field font-mono uppercase"
-                placeholder="e.g., SEC24CS040 or SIT24CS987"
+                placeholder="Enter Student ID"
                 required
                 disabled={saving || loadingData}
               />
@@ -345,7 +345,7 @@ export default function AddStudentPage() {
                   setForm((prev) => ({ ...prev, university_roll_no: digitsOnly }));
                 }}
                 className="input-field font-mono"
-                placeholder="e.g., 4124231040010001"
+                placeholder="Enter 16-digit roll number"
                 required
                 disabled={saving || loadingData}
               />
@@ -359,7 +359,7 @@ export default function AddStudentPage() {
                 value={form.domain}
                 onChange={handleChange}
                 className="input-field"
-                placeholder="e.g., Full Stack Web Development"
+                placeholder="Enter domain"
                 required
                 disabled={saving || loadingData}
               />
@@ -391,7 +391,7 @@ export default function AddStudentPage() {
                 value={form.email}
                 onChange={handleChange}
                 className="input-field"
-                placeholder="e.g., sec24cs040@sairamtap.edu.in"
+                placeholder="Enter email address"
                 required
                 disabled={saving || loadingData}
               />
@@ -407,7 +407,7 @@ export default function AddStudentPage() {
                 value={form.phone}
                 onChange={handleChange}
                 className="input-field"
-                placeholder="e.g., 9876543210"
+                placeholder="Enter 10-digit phone"
                 disabled={saving || loadingData}
               />
             </div>

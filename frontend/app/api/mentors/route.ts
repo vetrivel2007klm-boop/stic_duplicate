@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
-import { DEFAULT_MENTOR_PASSWORD, MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
+import { deriveMentorPassword, MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
 import { appCache } from "@/lib/server/tokens/cache";
 import { sendMentorWelcomeEmail } from "@/lib/server/email";
 import { validateMentorEmail, validateName, validatePhone } from "@/lib/validation";
@@ -49,13 +49,15 @@ export async function POST(request: Request) {
     const existingMentor = await prisma.mentor.findUnique({ where: { email } });
     if (existingMentor) throw new HttpError(400, "A mentor with this email already exists");
 
-    // Reuse an existing login for this email, otherwise create one with the default password (requires first-login change).
+    const initialPassword = deriveMentorPassword(name);
+
+    // Reuse an existing login for this email, otherwise create one with the name-based password (requires first-login change).
     const user =
       (await prisma.user.findUnique({ where: { email } })) ??
       (await prisma.user.create({
         data: {
           email,
-          passwordHash: await bcrypt.hash(DEFAULT_MENTOR_PASSWORD, 10),
+          passwordHash: await bcrypt.hash(initialPassword, 10),
           role: "MENTOR",
           isFirstLogin: true,
         },
@@ -68,7 +70,7 @@ export async function POST(request: Request) {
     void sendMentorWelcomeEmail({
       toEmail: email,
       mentorName: name,
-      initialPassword: DEFAULT_MENTOR_PASSWORD,
+      initialPassword,
     }).catch((err) => {
       console.warn("Mentor created, but credentials email failed:", err);
     });

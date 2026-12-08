@@ -20,7 +20,6 @@ import {
   Loader2,
   X,
   Users,
-  Shield,
   ChevronDown,
   ChevronUp,
   Briefcase,
@@ -154,7 +153,7 @@ export default function MentorsPage() {
         showAlert("Mentor details updated successfully!", "success");
       } else {
         await api.createMentor(payload);
-        showAlert(`New mentor added! Login credentials sent to ${emailCheck.value} (default password: mentor123).`, "success");
+        showAlert(`New mentor added successfully. Login credentials have been sent to ${emailCheck.value}.`, "success");
       }
       setModalOpen(false);
       await loadMentors();
@@ -190,11 +189,11 @@ export default function MentorsPage() {
     setConfirmModal({
       isOpen: true,
       title: "Reset Mentor Password",
-      message: `Reset login password for mentor "${mentor.name}"? Password will be reset to default (mentor123).`,
+      message: `Reset login password for mentor "${mentor.name}"?`,
       onConfirm: async () => {
         try {
           const res = await api.resetMentorPassword(id);
-          showAlert(res.message || `Password for ${mentor.name} reset to mentor123`, "success");
+          showAlert(res.message || `Password for ${mentor.name} has been reset`, "success");
         } catch (err: unknown) {
           showAlert(err instanceof Error ? err.message : "Failed to reset password", "error");
         } finally {
@@ -551,7 +550,7 @@ export default function MentorsPage() {
               </div>
 
               <div>
-                <label className="label mb-1.5">Email Address (name@sairam.edu.in) *</label>
+                <label className="label mb-1.5">Email Address *</label>
                 <input
                   type="email"
                   value={formData.email}
@@ -559,13 +558,10 @@ export default function MentorsPage() {
                     setEmailTouched(true);
                     setFormData({ ...formData, email: e.target.value });
                   }}
-                  placeholder="name@sairam.edu.in"
+                  placeholder="Enter mentor email"
                   className="input-field text-[13px] px-3.5 py-2.5"
                   required
                 />
-                <p className="text-[11px] text-text-muted mt-1">
-                  Format: name@sairam.edu.in — login credentials will be sent to this email.
-                </p>
               </div>
 
               <div>
@@ -582,15 +578,6 @@ export default function MentorsPage() {
                   className="input-field text-[13px] px-3.5 py-2.5"
                 />
               </div>
-
-              {!editingMentor && (
-                <div className="p-3 bg-primary-light/20 rounded-lg text-[11px] text-text-muted flex items-start gap-2">
-                  <Shield size={14} className="text-primary shrink-0 mt-0.5" />
-                  <span>
-                    A login user account will be created automatically with default password: <strong>mentor123</strong>
-                  </span>
-                </div>
-              )}
 
               <div className="flex items-center gap-3 pt-2">
                 <button

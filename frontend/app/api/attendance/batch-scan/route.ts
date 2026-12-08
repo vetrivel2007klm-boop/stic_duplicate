@@ -59,6 +59,8 @@ export async function POST(request: Request) {
     const notFound: string[] = [];
     const notEligible: string[] = [];
     const notEligibleDetails: Array<{ regno: string; reason: string }> = [];
+    const alreadyMarked: string[] = [];
+    const seenStudentIds = new Set<string>();
 
     for (const rawRegno of regnos) {
       const code = String(rawRegno).trim();
@@ -66,6 +68,11 @@ export async function POST(request: Request) {
       const student = studentByCode.get(code.toLowerCase());
       if (!student) {
         notFound.push(code);
+        continue;
+      }
+
+      if (seenStudentIds.has(student.userId)) {
+        alreadyMarked.push(code);
         continue;
       }
 
@@ -77,6 +84,7 @@ export async function POST(request: Request) {
         continue;
       }
 
+      seenStudentIds.add(student.userId);
       eligibleEntries.push({ regno: code, student });
     }
 
@@ -88,9 +96,21 @@ export async function POST(request: Request) {
       : [];
     const existingByUser = new Map(existingLogs.map((row) => [row.studentId, row]));
 
+    // Only one attendance mark per student per day is allowed.
+    const entriesToCreateOrUpdate: typeof eligibleEntries = [];
+    for (const entry of eligibleEntries) {
+      const existing = existingByUser.get(entry.student.userId);
+      if (existing && existing.status === true) {
+        alreadyMarked.push(entry.regno);
+      } else {
+        entriesToCreateOrUpdate.push(entry);
+      }
+    }
+
     const now = new Date();
+    const markedUserIds: string[] = [];
     const writtenRecords = await Promise.all(
-      eligibleEntries.map(async ({ student }) => {
+      entriesToCreateOrUpdate.map(async ({ student }) => {
         const existing = existingByUser.get(student.userId);
         const record = existing
           ? await prisma.attendance.update({
@@ -110,12 +130,13 @@ export async function POST(request: Request) {
               },
             });
 
+        markedUserIds.push(student.userId);
         return { ...formatAttendance(record), student_name: student.name, regno: student.regNo };
       })
     );
 
-    if (eligibleUserIds.length > 0) {
-      void syncInternshipStatusByStudentIds(eligibleUserIds).catch((err) => {
+    if (markedUserIds.length > 0) {
+      void syncInternshipStatusByStudentIds(markedUserIds).catch((err) => {
         console.warn("Async status sync after batch-scan failed:", err);
       });
     }
@@ -128,6 +149,7 @@ export async function POST(request: Request) {
       not_found: notFound,
       not_eligible: notEligible,
       not_eligible_details: notEligibleDetails,
+      already_marked: alreadyMarked,
     });
   });
 }

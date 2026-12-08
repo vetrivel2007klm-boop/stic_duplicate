@@ -23,7 +23,7 @@ async function seed() {
     console.log('Created Admin account: admin@stic.edu.in / admin');
   }
 
-  // 2. Seed all institutional departments
+  // 2. Seed institutional B.E. / B.Tech, M.Tech CSE & MBA departments
   const depts = [
     'Civil Engineering',
     'Computer Science & Engineering',
@@ -39,19 +39,8 @@ async function seed() {
     'Information Technology',
     'Artificial Intelligence & Data Science',
     'Computer Science and Business Systems (B.Tech)',
-    'Big Data Analytics (M.E.)',
-    'CAD/CAM Engineering (M.E.)',
-    'Communication Systems (M.E.)',
-    'Computer Science and Engineering (M.E.)',
-    'Power Electronics and Drives (M.E.)',
-    'Industrial Safety Engineering (M.E.)',
-    'Embedded System Technologies (M.E.)',
-    'Computer Science and Engineering With Specialization in Networks (M.E.)',
-    'Defence Technology (M.E.)',
+    'M.Tech. Computer Science and Engineering (5 Years Integrated)',
     'Master of Business Administration (MBA)',
-    'Computer Science and Engineering (5 Years Integrated)',
-    'Integrated & Postgraduate Programs (M.E. / M.Tech)',
-    'Foundational Engineering Department',
   ];
   const deptMap: Record<string, string> = {};
   for (const name of depts) {

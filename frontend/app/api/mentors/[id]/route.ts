@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
-import { DEFAULT_MENTOR_PASSWORD, MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
+import { deriveMentorPassword, MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
 import { sendMentorWelcomeEmail } from "@/lib/server/email";
 import { validateEmail, validateMentorEmail, validateName, validatePhone } from "@/lib/validation";
 
@@ -64,7 +64,7 @@ export async function PUT(request: Request, { params }: Params) {
       void sendMentorWelcomeEmail({
         toEmail: nextEmail,
         mentorName: nextName,
-        initialPassword: DEFAULT_MENTOR_PASSWORD,
+        initialPassword: deriveMentorPassword(nextName),
       }).catch((err) => {
         console.warn("Mentor email updated, but welcome email failed:", err);
       });

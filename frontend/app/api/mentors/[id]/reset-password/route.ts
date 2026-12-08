@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
-import { DEFAULT_MENTOR_PASSWORD } from "@/lib/server/mentors";
+import { deriveMentorPassword } from "@/lib/server/mentors";
 import { sendMentorWelcomeEmail } from "@/lib/server/email";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -14,7 +14,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const mentor = await prisma.mentor.findUnique({ where: { mid: id } });
     if (!mentor) throw new HttpError(404, "Mentor not found");
 
-    const password = str(body.new_password) || DEFAULT_MENTOR_PASSWORD;
+    const password = str(body.new_password) || deriveMentorPassword(mentor.name);
     const passwordHash = await bcrypt.hash(password, 10);
 
     if (mentor.userId) {
@@ -39,7 +39,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     });
 
     return Response.json({
-      message: `Password for mentor ${mentor.name} reset to default (${password}) and emailed to ${mentor.email}`,
+      message: `Password for mentor ${mentor.name} reset to (${password}) and emailed to ${mentor.email}`,
     });
   });
 }

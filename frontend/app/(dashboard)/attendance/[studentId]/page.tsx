@@ -173,7 +173,7 @@ export default function StudentAttendancePage({
       <div className="flex items-center justify-between mb-5 animate-fade-in">
         <div className="flex items-center gap-3">
           <Link
-            href={`/students/${student.id}`}
+            href="/attendance"
             className="p-2 rounded-lg border border-border hover:bg-surface transition-all no-underline text-text-secondary"
           >
             <ArrowLeft size={16} />
@@ -230,7 +230,7 @@ export default function StudentAttendancePage({
           { label: "Absent", value: stats.absent, icon: XCircle, color: "text-danger", bg: "bg-danger-light" },
           { label: "Rate", value: `${stats.rate}%`, icon: TrendingUp, color: stats.rate >= 80 ? "text-success" : stats.rate >= 60 ? "text-warning" : "text-danger", bg: stats.rate >= 80 ? "bg-success-light" : stats.rate >= 60 ? "bg-warning-light" : "bg-danger-light" },
           { label: "Night Stays", value: stats.nightStays, icon: Moon, color: "text-indigo-600", bg: "bg-indigo-50" },
-          { label: "Half Days (2 = 1 Full)", value: stats.halfDays, icon: Clock, color: "text-amber-600", bg: "bg-amber-50" },
+          { label: "Half Days", value: stats.halfDays, icon: Clock, color: "text-amber-600", bg: "bg-amber-50" },
         ].map((s, i) => {
           const Icon = s.icon;
           return (
@@ -379,7 +379,7 @@ export default function StudentAttendancePage({
               })}
             </div>
             <p className="mt-4 text-xs text-text-muted">
-              Green = Full Day (1.0) · Half Green/Amber = Half Day (0.5, 2 Half Days = 1 Full Day) · Red = Absent.
+              Green = Full Day · Half Green/Amber = Half Day (0.5) · Red = Absent.
             </p>
           </div>
         )}

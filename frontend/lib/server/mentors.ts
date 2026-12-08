@@ -7,6 +7,16 @@ import { calculateInternshipDays, formatDepartmentShort, toRomanYear } from "@/l
 
 export const DEFAULT_MENTOR_PASSWORD = "mentor123";
 
+/** Derives an initial mentor login password directly from the mentor's name (lowercase letters/digits). */
+export function deriveMentorPassword(name: string): string {
+  const cleaned = name
+    .trim()
+    .replace(/^(dr|mr|mrs|ms|prof)\.?\s+/i, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+  return cleaned || "mentor";
+}
+
 export const MENTOR_STUDENTS_INCLUDE = {
   students: {
     include: {

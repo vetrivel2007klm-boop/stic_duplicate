@@ -1128,9 +1128,6 @@ function StudentDashboardContent() {
             <p className="text-2xl font-bold text-success" style={{ fontFamily: "Sora, sans-serif" }}>
               {presentCount}
             </p>
-            {halfPresentDays > 0 && (
-              <p className="text-[11px] text-amber-700 mt-1">{halfPresentDays} half-day (2 half = 1 full)</p>
-            )}
           </div>
 
           <div className="card p-4">
@@ -1258,7 +1255,7 @@ function StudentDashboardContent() {
                     );
                   })}
                 </div>
-                <p className="mt-4 text-xs text-text-muted">Use the arrows to view another month. Green = Full Day (1.0), Half Green/Amber = Half Day (0.5, 2 Half Days = 1 Full Day), Red = Absent.</p>
+                <p className="mt-4 text-xs text-text-muted">Use the arrows to view another month. Green = Full Day, Half Green/Amber = Half Day (0.5), Red = Absent.</p>
               </div>
             )}
           </div>

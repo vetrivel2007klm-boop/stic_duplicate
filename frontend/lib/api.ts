@@ -1027,6 +1027,7 @@ export const api = {
     }[];
     not_found: string[];
     not_eligible: string[];
+    already_marked?: string[];
   }> {
     const payload: { students: string[]; mode: string; date?: string; is_half_day?: boolean } = {
       students: regnos,

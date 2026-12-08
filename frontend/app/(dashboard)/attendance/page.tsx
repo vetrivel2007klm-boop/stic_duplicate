@@ -76,6 +76,7 @@ export default function AttendancePage() {
   const [scanResults, setScanResults] = useState<ScanResult[]>([]);
   const [notFound, setNotFound] = useState<string[]>([]);
   const [notEligibleList, setNotEligibleList] = useState<string[]>([]);
+  const [alreadyMarkedList, setAlreadyMarkedList] = useState<string[]>([]);
   const [updatingHalfDayId, setUpdatingHalfDayId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -105,23 +106,12 @@ export default function AttendancePage() {
     [existingLogs]
   );
 
-  // Effective present days: 1 full day = 1, 1 half-day = 0.5 (2 half-days = 1 full day).
+  // Headcount of students marked present today (whole person count for top summary cards).
   const totalAssigned = sortedStudents.length;
-  const halfDayCount = sortedStudents.filter((s) => {
+  const presentCount = sortedStudents.filter((s) => {
     const log = attendanceMap.get(s.id);
-    return Boolean(log?.isPresent && log.isHalfDay);
+    return Boolean(log ? log.isPresent : attendance[s.id]);
   }).length;
-  const effectivePresentCount = useMemo(() => {
-    let sum = 0;
-    for (const s of sortedStudents) {
-      const log = attendanceMap.get(s.id);
-      if (log ? log.isPresent : attendance[s.id]) {
-        sum += log?.isHalfDay ? 0.5 : 1;
-      }
-    }
-    return Math.round(sum * 10) / 10;
-  }, [sortedStudents, attendanceMap, attendance]);
-  const presentCount = Object.values(attendance).filter(Boolean).length;
   const totalCount = sortedStudents.length;
   const clearFeedback = useCallback(() => {
     setTimeout(() => setFeedbackMsg(null), 5000);
@@ -171,23 +161,29 @@ export default function AttendancePage() {
     setProcessing(true);
     setNotFound([]);
     setNotEligibleList([]);
+    setAlreadyMarkedList([]);
     try {
       const result = await api.batchScanAttendance(regnos, "checkin", selectedDate, scanHalfDay);
       setScanResults(result.results);
       setNotFound(result.not_found);
       const notEligible = result.not_eligible ?? [];
+      const alreadyMarked = result.already_marked ?? [];
       setNotEligibleList(notEligible);
+      setAlreadyMarkedList(alreadyMarked);
       setScanInput("");
 
-      if (result.marked === 0 && (result.not_found.length > 0 || notEligible.length > 0)) {
+      if (result.marked === 0 && (result.not_found.length > 0 || notEligible.length > 0 || alreadyMarked.length > 0)) {
+        const msgParts: string[] = [];
+        if (alreadyMarked.length > 0) msgParts.push(`Already noted for today: ${alreadyMarked.join(", ")}`);
+        if (notEligible.length > 0) msgParts.push(`${notEligible.length} completed or past end date`);
+        if (result.not_found.length > 0) msgParts.push(`${result.not_found.length} not found`);
         setFeedbackMsg({
           type: "error",
-          text: notEligible.length > 0
-            ? `Attendance rejected: ${notEligible.length} student${notEligible.length !== 1 ? "s are" : " is"} completed or past internship end date.`
-            : `No students found for scanned IDs`,
+          text: msgParts.join(" · "),
         });
-      } else if (result.not_found.length > 0 || notEligible.length > 0) {
+      } else if (result.not_found.length > 0 || notEligible.length > 0 || alreadyMarked.length > 0) {
         const parts: string[] = [];
+        if (alreadyMarked.length > 0) parts.push(`${alreadyMarked.length} already noted`);
         if (result.not_found.length > 0) parts.push(`${result.not_found.length} not found`);
         if (notEligible.length > 0) parts.push(`${notEligible.length} completed/expired`);
         setFeedbackMsg({
@@ -276,14 +272,9 @@ export default function AttendancePage() {
             </span>
           </div>
           <p className="text-2xl font-bold text-success" style={{ fontFamily: "Sora, sans-serif" }}>
-            {effectivePresentCount}
+            {presentCount}
             <span className="text-[12px] text-text-muted font-normal">/{totalAssigned}</span>
           </p>
-          {halfDayCount > 0 && (
-            <p className="text-[10px] text-amber-700 font-medium mt-1">
-              {halfDayCount} half-day (2 half = 1 full day)
-            </p>
-          )}
         </div>
 
         <div className="card p-4 animate-fade-in stagger-3" style={{ opacity: 0 }}>
@@ -394,6 +385,22 @@ export default function AttendancePage() {
               <AlertCircle size={14} />
             )}
             {feedbackMsg.text}
+          </div>
+        )}
+
+        {/* Already marked today IDs */}
+        {alreadyMarkedList.length > 0 && (
+          <div className="mt-3 px-3 py-2 rounded-lg bg-warning-light text-warning text-[12px] font-medium flex items-start gap-2">
+            <AlertCircle size={14} className="mt-0.5 flex-shrink-0" />
+            <div>
+              <span className="font-bold">Already noted for today:</span>{" "}
+              {alreadyMarkedList.map((id, idx) => (
+                <span key={idx} className="font-mono">
+                  {id}
+                  {idx < alreadyMarkedList.length - 1 ? ", " : ""}
+                </span>
+              ))}
+            </div>
           </div>
         )}
 
@@ -544,20 +551,7 @@ export default function AttendancePage() {
                 return (
                   <div
                     key={s.id}
-                    className={`p-3 rounded-lg border ${
-                      isHalfDay
-                        ? "border-amber-400/60"
-                        : isPresent
-                        ? "border-success/25 bg-success-light/20"
-                        : log && !log.isPresent
-                        ? "border-danger/25 bg-danger-light/20"
-                        : "border-border-light bg-surface/60"
-                    }`}
-                    style={
-                      isHalfDay
-                        ? { background: "linear-gradient(135deg, rgba(16, 185, 129, 0.16) 50%, rgba(245, 158, 11, 0.22) 50%)" }
-                        : undefined
-                    }
+                    className="p-3 rounded-lg border border-border-light bg-surface"
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2.5">
@@ -662,17 +656,11 @@ export default function AttendancePage() {
                 }).map((s) => {
   const log = existingLogs.find((l) => l.studentId === s.id);
   const isPresent = log ? log.isPresent : (attendance[s.id] ?? false);
-  const isHalfDay = Boolean(isPresent && log?.isHalfDay);
 
   return (
     <tr
       key={s.id}
-      className={`table-row border-b border-border-light last:border-0 ${isHalfDay ? "" : isPresent ? "bg-success-light/10" : ""}`}
-      style={
-        isHalfDay
-          ? { background: "linear-gradient(90deg, rgba(16, 185, 129, 0.12) 50%, rgba(245, 158, 11, 0.18) 50%)" }
-          : undefined
-      }
+      className="table-row border-b border-border-light last:border-0"
     >
       <td className="py-2.5 pr-4">
         <div className="flex items-center gap-2.5">
@@ -769,7 +757,7 @@ export default function AttendancePage() {
         {sortedStudents.length > 0 && (
           <div className="px-4 py-3 border-t border-border-light flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] text-text-muted">
-              {effectivePresentCount} effective day{effectivePresentCount !== 1 ? "s" : ""} ({presentCount} of {totalCount} marked present · 2 Half Days = 1 Full Day)
+              {presentCount} of {totalCount} marked present
             </p>
           </div>
         )}
