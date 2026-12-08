@@ -349,3 +349,57 @@ export async function sendAbsenceNotificationEmail(params: {
     textContent,
   });
 }
+
+export async function sendMentorWelcomeEmail(params: {
+  toEmail: string;
+  mentorName: string;
+  initialPassword: string;
+  isPasswordReset?: boolean;
+}): Promise<SendEmailResult> {
+  const portalUrl = getPortalUrl();
+  const name = params.mentorName.trim() || "Mentor";
+  const email = params.toEmail.trim().toLowerCase();
+  const title = params.isPasswordReset
+    ? "STIC Mentor Portal — Password Reset"
+    : "Welcome to STIC Mentor Portal";
+  const intro = params.isPasswordReset
+    ? "Your STIC Mentor Portal login password has been reset by the administrator."
+    : "Your STIC Mentor Portal account has been created.";
+
+  const htmlContent = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937; line-height: 1.6;">
+      <div style="background: #1d4ed8; color: #ffffff; padding: 20px 24px; border-radius: 8px 8px 0 0;">
+        <h2 style="margin: 0; font-size: 20px;">${escapeHtml(title)}</h2>
+      </div>
+      <div style="border: 1px solid #e5e7eb; border-top: none; padding: 24px; border-radius: 0 0 8px 8px;">
+        <p>Dear <strong>${escapeHtml(name)}</strong>,</p>
+        <p>${escapeHtml(intro)}</p>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 16px; margin: 16px 0;">
+          <p style="margin: 0 0 8px;"><strong>Login Portal:</strong> <a href="${escapeHtml(portalUrl)}">${escapeHtml(portalUrl)}</a></p>
+          <p style="margin: 0 0 8px;"><strong>Login Email:</strong> ${escapeHtml(email)}</p>
+          <p style="margin: 0;"><strong>Password:</strong> <code>${escapeHtml(params.initialPassword)}</code></p>
+        </div>
+        <p style="font-size: 13px; color: #475569;">Please log in with the Mentor tab using these credentials and update your password on first login.</p>
+      </div>
+    </div>
+  `.trim();
+
+  const textContent = [
+    `Dear ${name},`,
+    "",
+    intro,
+    `Login Portal: ${portalUrl}`,
+    `Login Email: ${email}`,
+    `Password: ${params.initialPassword}`,
+    "",
+    "Please log in with the Mentor role and change your password on first login.",
+  ].join("\n");
+
+  return sendBrevoEmail({
+    toEmail: email,
+    toName: name,
+    subject: title,
+    htmlContent,
+    textContent,
+  });
+}

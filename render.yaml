@@ -3,6 +3,7 @@ services:
     name: stic-backend
     runtime: node
     plan: free
+    region: singapore
     rootDir: frontend
     buildCommand: npm install --include=dev && npm run db:deploy && npm run build
     startCommand: npm run start

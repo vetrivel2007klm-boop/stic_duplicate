@@ -28,7 +28,15 @@ export function handleLogin(request: Request): Promise<Response> {
 
     const user = await prisma.user.findFirst({
       where,
-      include: { student: true, mentor: true },
+      select: {
+        id: true,
+        email: true,
+        passwordHash: true,
+        role: true,
+        isFirstLogin: true,
+        student: { select: { sid: true, regNo: true, name: true } },
+        mentor: { select: { name: true } },
+      },
     });
 
     // Same message for unknown accounts and wrong passwords so logins can't be used to probe for accounts.

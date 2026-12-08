@@ -32,7 +32,7 @@ export type MentorWithStudents = Mentor & {
 
 export async function formatMentor(
   mentor: MentorWithStudents,
-  prefetchedAttendance?: Array<{ studentId: string; date: Date; status: boolean }>
+  prefetchedAttendance?: Array<{ studentId: string; date: Date; status: boolean; isHalfDay?: boolean }>
 ) {
   const students = mentor.students || [];
   const latestInternships = students

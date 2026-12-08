@@ -38,24 +38,26 @@ export default function AttendancePage() {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
   const [selectedDate, setSelectedDate] = useState(today);
-const activeStudents = useMemo(
-  () =>
-    students.filter((s) => {
-      if (s.status !== "Assigned" && s.status !== "Studying") return false;
-      const start = new Date(s.startDate);
-      const selected = new Date(selectedDate);
-      return selected >= start;
-    }),
-  [students, selectedDate]
-);
+  const activeStudents = useMemo(
+    () =>
+      students.filter((s) => {
+        if (s.status !== "Pending" && s.status !== "Assigned" && s.status !== "Studying") return false;
+        const start = (s.startDate || "").slice(0, 10);
+        const end = (s.endDate || "").slice(0, 10);
+        if (start && selectedDate < start) return false;
+        if (end && selectedDate > end) return false;
+        return true;
+      }),
+    [students, selectedDate]
+  );
 
-const sortedStudents = useMemo(
-  () =>
-    [...activeStudents].sort((a, b) =>
-      a.fullName.localeCompare(b.fullName)
-    ),
-  [activeStudents]
-);
+  const sortedStudents = useMemo(
+    () =>
+      [...activeStudents].sort((a, b) =>
+        a.fullName.localeCompare(b.fullName)
+      ),
+    [activeStudents]
+  );
 
 
   const existingLogs = getAttendanceForDate(selectedDate);
@@ -73,6 +75,8 @@ const sortedStudents = useMemo(
   const [processing, setProcessing] = useState(false);
   const [scanResults, setScanResults] = useState<ScanResult[]>([]);
   const [notFound, setNotFound] = useState<string[]>([]);
+  const [notEligibleList, setNotEligibleList] = useState<string[]>([]);
+  const [updatingHalfDayId, setUpdatingHalfDayId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -96,27 +100,31 @@ const sortedStudents = useMemo(
   }, [state.attendanceLogs, selectedDate, sortedStudents]);
 
   // Build attendance map: studentId -> log
-  const attendanceMap = new Map(existingLogs.map((l) => [l.studentId, l]));
-
-  // Students that were marked present today
-  const presentStudents = students.filter(
-    (s) => attendanceMap.has(s.id) && attendanceMap.get(s.id)!.isPresent
+  const attendanceMap = useMemo(
+    () => new Map(existingLogs.map((l) => [l.studentId, l])),
+    [existingLogs]
   );
 
-  const filteredPresentStudents = presentStudents.filter((s) => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      s.fullName.toLowerCase().includes(q) ||
-      s.enrollmentId.toLowerCase().includes(q)
-    );
-  });
-
-  //const presentCount = presentStudents.length;
-  const totalAssigned = students.filter((s) => s.status === "Assigned" || s.status === "Studying").length;
-
+  // Effective present days: 1 full day = 1, 1 half-day = 0.5 (2 half-days = 1 full day).
+  const totalAssigned = sortedStudents.length;
+  const halfDayCount = sortedStudents.filter((s) => {
+    const log = attendanceMap.get(s.id);
+    return Boolean(log?.isPresent && log.isHalfDay);
+  }).length;
+  const effectivePresentCount = useMemo(() => {
+    let sum = 0;
+    for (const s of sortedStudents) {
+      const log = attendanceMap.get(s.id);
+      if (log ? log.isPresent : attendance[s.id]) {
+        sum += log?.isHalfDay ? 0.5 : 1;
+      }
+    }
+    return Math.round(sum * 10) / 10;
+  }, [sortedStudents, attendanceMap, attendance]);
+  const presentCount = Object.values(attendance).filter(Boolean).length;
+  const totalCount = sortedStudents.length;
   const clearFeedback = useCallback(() => {
-    setTimeout(() => setFeedbackMsg(null), 4000);
+    setTimeout(() => setFeedbackMsg(null), 5000);
   }, []);
 
   // Handle barcode scan — triggered when user presses Enter or comma is detected
@@ -127,11 +135,25 @@ const sortedStudents = useMemo(
     }
   };
 
-  const presentCount = Object.values(attendance).filter(Boolean).length;
-  const totalCount = sortedStudents.length;
   // Auto-detect comma appended by scanner and process after a short delay
   const handleScanInputChange = (value: string) => {
     setScanInput(value.toUpperCase());
+  };
+
+  const handleToggleHalfDay = async (logId: string, nextHalfDay: boolean) => {
+    setUpdatingHalfDayId(logId);
+    try {
+      await api.updateHalfDay(logId, nextHalfDay);
+      await loadAttendanceForDate(selectedDate);
+    } catch (err) {
+      setFeedbackMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to update half day",
+      });
+      clearFeedback();
+    } finally {
+      setUpdatingHalfDayId(null);
+    }
   };
 
   const processScan = async () => {
@@ -148,23 +170,26 @@ const sortedStudents = useMemo(
 
     setProcessing(true);
     setNotFound([]);
+    setNotEligibleList([]);
     try {
       const result = await api.batchScanAttendance(regnos, "checkin", selectedDate, scanHalfDay);
       setScanResults(result.results);
       setNotFound(result.not_found);
+      const notEligible = result.not_eligible ?? [];
+      setNotEligibleList(notEligible);
       setScanInput("");
 
-      const notEligible = result.not_eligible ?? [];
       if (result.marked === 0 && (result.not_found.length > 0 || notEligible.length > 0)) {
         setFeedbackMsg({
           type: "error",
           text: notEligible.length > 0
-            ? `No attendance marked. ${notEligible.length} student${notEligible.length !== 1 ? "s are" : " is"} not Assigned/Studying.`
+            ? `Attendance rejected: ${notEligible.length} student${notEligible.length !== 1 ? "s are" : " is"} completed or past internship end date.`
             : `No students found for scanned IDs`,
         });
       } else if (result.not_found.length > 0 || notEligible.length > 0) {
-        const parts = [`${result.not_found.length} not found`];
-        if (notEligible.length > 0) parts.push(`${notEligible.length} not eligible`);
+        const parts: string[] = [];
+        if (result.not_found.length > 0) parts.push(`${result.not_found.length} not found`);
+        if (notEligible.length > 0) parts.push(`${notEligible.length} completed/expired`);
         setFeedbackMsg({
           type: "success",
           text: `Checked in ${result.marked} student${result.marked !== 1 ? "s" : ""}. ${parts.join(", ")}.`,
@@ -251,9 +276,14 @@ const sortedStudents = useMemo(
             </span>
           </div>
           <p className="text-2xl font-bold text-success" style={{ fontFamily: "Sora, sans-serif" }}>
-            {presentCount}
+            {effectivePresentCount}
             <span className="text-[12px] text-text-muted font-normal">/{totalAssigned}</span>
           </p>
+          {halfDayCount > 0 && (
+            <p className="text-[10px] text-amber-700 font-medium mt-1">
+              {halfDayCount} half-day (2 half = 1 full day)
+            </p>
+          )}
         </div>
 
         <div className="card p-4 animate-fade-in stagger-3" style={{ opacity: 0 }}>
@@ -267,7 +297,7 @@ const sortedStudents = useMemo(
             </span>
           </div>
           <p className="text-2xl font-bold text-danger" style={{ fontFamily: "Sora, sans-serif" }}>
-            {totalAssigned - presentCount}
+            {Math.max(0, totalAssigned - presentCount)}
             <span className="text-[12px] text-text-muted font-normal">/{totalAssigned}</span>
           </p>
         </div>
@@ -364,6 +394,22 @@ const sortedStudents = useMemo(
               <AlertCircle size={14} />
             )}
             {feedbackMsg.text}
+          </div>
+        )}
+
+        {/* Not eligible (completed or expired) IDs */}
+        {notEligibleList.length > 0 && (
+          <div className="mt-3 px-3 py-2 rounded-lg bg-danger-light text-danger text-[12px] font-medium flex items-start gap-2">
+            <AlertCircle size={14} className="mt-0.5 flex-shrink-0" />
+            <div>
+              <span className="font-bold">Rejected (Completed / After End Date):</span>{" "}
+              {notEligibleList.map((id, idx) => (
+                <span key={idx} className="font-mono">
+                  {id}
+                  {idx < notEligibleList.length - 1 ? ", " : ""}
+                </span>
+              ))}
+            </div>
           </div>
         )}
 
@@ -486,15 +532,32 @@ const sortedStudents = useMemo(
             {/* Mobile Card List */}
             <div className="lg:hidden space-y-2">
               
-              {sortedStudents.map((s, index) => {
+              {sortedStudents.filter((s) => {
+                if (!searchQuery) return true;
+                const q = searchQuery.toLowerCase();
+                return s.fullName.toLowerCase().includes(q) || s.enrollmentId.toLowerCase().includes(q);
+              }).map((s, index) => {
                 const log = existingLogs.find((l) => l.studentId === s.id);
+                const isPresent = log ? log.isPresent : (attendance[s.id] ?? false);
+                const isHalfDay = Boolean(isPresent && log?.isHalfDay);
 
-                const isPresent = attendance[s.id] ?? false;
-                
                 return (
                   <div
                     key={s.id}
-                    className="p-3 rounded-lg border border-success/20 bg-success-light/20"
+                    className={`p-3 rounded-lg border ${
+                      isHalfDay
+                        ? "border-amber-400/60"
+                        : isPresent
+                        ? "border-success/25 bg-success-light/20"
+                        : log && !log.isPresent
+                        ? "border-danger/25 bg-danger-light/20"
+                        : "border-border-light bg-surface/60"
+                    }`}
+                    style={
+                      isHalfDay
+                        ? { background: "linear-gradient(135deg, rgba(16, 185, 129, 0.16) 50%, rgba(245, 158, 11, 0.22) 50%)" }
+                        : undefined
+                    }
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2.5">
@@ -525,19 +588,49 @@ const sortedStudents = useMemo(
                           </p>
                         </div>
                       </div>
-                      <CheckCircle2 size={14} className="text-success" />
-                    </div>
-                          
-
-                    <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-border-light text-[10px] text-text-muted">
-                      {log?.checkIn && (
-                        <span className="text-success font-medium">
-                          In: {new Date(log?.checkIn).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                      {isHalfDay ? (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold text-amber-900 border border-amber-400/50"
+                          style={{ background: "linear-gradient(90deg, rgba(16, 185, 129, 0.28) 50%, rgba(245, 158, 11, 0.34) 50%)" }}
+                        >
+                          Half Day (0.5)
                         </span>
+                      ) : isPresent ? (
+                        <CheckCircle2 size={14} className="text-success" />
+                      ) : log && !log.isPresent ? (
+                        <XCircle size={14} className="text-danger" />
+                      ) : (
+                        <span className="text-[10px] text-text-muted">Not marked</span>
                       )}
-                      <span className="text-[10px] font-semibold text-text-secondary whitespace-nowrap">
-                        Half Day: {log?.isHalfDay ? "Yes" : "No"}
-                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2 border-t border-border-light text-[10px] text-text-muted">
+                      {log?.checkIn ? (
+                        <span className="text-success font-medium">
+                          In: {new Date(log.checkIn).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      ) : (
+                        <span>Status: {s.status}</span>
+                      )}
+                      {log && isPresent && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleHalfDay(log.id, !log.isHalfDay)}
+                          disabled={updatingHalfDayId === log.id}
+                          className={`px-2 py-0.5 rounded font-semibold border cursor-pointer text-[10px] ${
+                            log.isHalfDay
+                              ? "border-amber-400 text-amber-900"
+                              : "border-border text-text-secondary bg-surface"
+                          }`}
+                          style={
+                            log.isHalfDay
+                              ? { background: "linear-gradient(90deg, rgba(16, 185, 129, 0.24) 50%, rgba(245, 158, 11, 0.3) 50%)" }
+                              : undefined
+                          }
+                        >
+                          {log.isHalfDay ? "Half Day (0.5)" : "Full Day (1.0)"}
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -548,7 +641,7 @@ const sortedStudents = useMemo(
             <table className="w-full hidden lg:table">
               <thead>
                 <tr className="border-b border-border-light">
-                  {["Student", "Department", "Check-in", "Half Day", ""].map(
+                  {["Student", "Department", "Check-in", "Day Type (Full / Half)", ""].map(
                     (h) => (
                       <th
                         key={h}
@@ -562,14 +655,24 @@ const sortedStudents = useMemo(
                 </tr>
               </thead>
               <tbody>
-                {sortedStudents.map((s) => {
-  const isPresent = attendance[s.id] ?? false;
+                {sortedStudents.filter((s) => {
+                  if (!searchQuery) return true;
+                  const q = searchQuery.toLowerCase();
+                  return s.fullName.toLowerCase().includes(q) || s.enrollmentId.toLowerCase().includes(q);
+                }).map((s) => {
   const log = existingLogs.find((l) => l.studentId === s.id);
+  const isPresent = log ? log.isPresent : (attendance[s.id] ?? false);
+  const isHalfDay = Boolean(isPresent && log?.isHalfDay);
 
   return (
     <tr
       key={s.id}
-      className="table-row border-b border-border-light last:border-0"
+      className={`table-row border-b border-border-light last:border-0 ${isHalfDay ? "" : isPresent ? "bg-success-light/10" : ""}`}
+      style={
+        isHalfDay
+          ? { background: "linear-gradient(90deg, rgba(16, 185, 129, 0.12) 50%, rgba(245, 158, 11, 0.18) 50%)" }
+          : undefined
+      }
     >
       <td className="py-2.5 pr-4">
         <div className="flex items-center gap-2.5">
@@ -616,10 +719,29 @@ const sortedStudents = useMemo(
         </div>
       </td>
 
-      <td
-        className="py-2.5 pr-4 text-[11px] text-text-secondary"
-      >
-        {log ? (log.isHalfDay ? "Yes" : "No") : (
+      <td className="py-2.5 pr-4 text-[11px] text-text-secondary">
+        {log && isPresent ? (
+          <button
+            type="button"
+            onClick={() => handleToggleHalfDay(log.id, !log.isHalfDay)}
+            disabled={updatingHalfDayId === log.id}
+            title="Click to switch between Full Day (1.0) and Half Day (0.5)"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold border cursor-pointer transition-all text-[11px] ${
+              log.isHalfDay
+                ? "border-amber-400/70 text-amber-900"
+                : "border-success/30 bg-success-light/40 text-success hover:bg-success-light"
+            }`}
+            style={
+              log.isHalfDay
+                ? { background: "linear-gradient(90deg, rgba(16, 185, 129, 0.25) 50%, rgba(245, 158, 11, 0.35) 50%)" }
+                : undefined
+            }
+          >
+            {log.isHalfDay ? "Half Day (0.5)" : "Full Day (1.0)"}
+          </button>
+        ) : log && !log.isPresent ? (
+          <span className="inline-flex px-2 py-0.5 rounded bg-danger-light text-danger text-[10px] font-semibold">Absent</span>
+        ) : (
           <span className="text-text-muted">—</span>
         )}
       </td>
@@ -645,9 +767,9 @@ const sortedStudents = useMemo(
         )}
 
         {sortedStudents.length > 0 && (
-          <div className="px-4 py-3 border-t border-border-light">
+          <div className="px-4 py-3 border-t border-border-light flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] text-text-muted">
-              {presentCount} of {totalCount} marked present
+              {effectivePresentCount} effective day{effectivePresentCount !== 1 ? "s" : ""} ({presentCount} of {totalCount} marked present · 2 Half Days = 1 Full Day)
             </p>
           </div>
         )}

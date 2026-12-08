@@ -216,7 +216,7 @@ export async function PUT(request: Request, { params }: Params) {
 
     const attendanceRowsPromise = prisma.attendance.findMany({
       where: { studentId: student.userId },
-      select: { studentId: true, date: true, status: true },
+      select: { studentId: true, date: true, status: true, isHalfDay: true },
     });
 
     let updatedStudentAfterWrite;

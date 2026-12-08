@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     await requireUser(request, ["ADMIN", "MENTOR"]);
     const payload = await appCache.get(
       "portal:internships:list",
-      20,
+      60,
       async () => {
         const [internships, attendanceRows] = await Promise.all([
           prisma.internship.findMany({
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
             orderBy: { createdAt: "desc" },
           }),
           prisma.attendance.findMany({
-            select: { studentId: true, date: true, status: true },
+            select: { studentId: true, date: true, status: true, isHalfDay: true },
           }),
         ]);
         const { checksByInternship } = await evaluateStudentAttendanceSummary([], internships, attendanceRows);

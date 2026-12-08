@@ -9,6 +9,7 @@ interface CacheItem<T> {
 class FastCache {
   private store = new Map<string, CacheItem<any>>();
   private tagMap = new Map<string, Set<string>>();
+  private inFlight = new Map<string, Promise<any>>();
 
   /**
    * Fetch data from cache, or execute fetcher and cache result
@@ -30,22 +31,34 @@ class FastCache {
       return item.data;
     }
 
-    // Cache miss or expired: fetch fresh data
-    const data = await fetcher();
-    this.store.set(key, {
-      data,
-      expiresAt: now + ttlSeconds * 1000,
-    });
-
-    // Register tags
-    for (const tag of tags) {
-      if (!this.tagMap.has(tag)) {
-        this.tagMap.set(tag, new Set());
-      }
-      this.tagMap.get(tag)!.add(key);
+    const active = this.inFlight.get(key);
+    if (active) {
+      return active as Promise<T>;
     }
 
-    return data;
+    // Coalesce concurrent cache misses onto one underlying query.
+    const promise = fetcher()
+      .then((data) => {
+        this.store.set(key, {
+          data,
+          expiresAt: Date.now() + ttlSeconds * 1000,
+        });
+
+        for (const tag of tags) {
+          if (!this.tagMap.has(tag)) {
+            this.tagMap.set(tag, new Set());
+          }
+          this.tagMap.get(tag)!.add(key);
+        }
+
+        return data;
+      })
+      .finally(() => {
+        this.inFlight.delete(key);
+      });
+
+    this.inFlight.set(key, promise);
+    return promise;
   }
 
   /**
@@ -80,6 +93,7 @@ class FastCache {
   clear() {
     this.store.clear();
     this.tagMap.clear();
+    this.inFlight.clear();
   }
 }
 

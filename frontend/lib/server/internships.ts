@@ -18,39 +18,77 @@ type InternshipWithStudent = Prisma.InternshipGetPayload<{ include: typeof INTER
 export interface AttendanceStats {
   present: number;
   absent: number;
+  halfDays: number;
   total: number;
   percentage: number;
   allDaysPresent: boolean;
+}
+
+export function isInternshipAttendanceEligible(
+  internship: {
+    status: InternshipStatus;
+    startDate: Date | null;
+    endDate: Date | null;
+    compCertUrl?: string | null;
+  } | null | undefined,
+  targetDateStr: string
+): { eligible: true } | { eligible: false; reason: string } {
+  if (!internship) {
+    return { eligible: false, reason: "No active internship assigned" };
+  }
+  if (internship.status === "COMPELETED" || Boolean(internship.compCertUrl)) {
+    return { eligible: false, reason: "Internship is already completed" };
+  }
+  const endStr = dateOnly(internship.endDate);
+  if (endStr && targetDateStr > endStr) {
+    return { eligible: false, reason: "Internship end date has passed" };
+  }
+  const startStr = dateOnly(internship.startDate);
+  if (startStr && targetDateStr < startStr) {
+    return { eligible: false, reason: "Internship has not started on this date" };
+  }
+  return { eligible: true };
 }
 
 export async function attendanceStatsMap(userIds: string[]): Promise<Map<string, AttendanceStats>> {
   const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
   const groups = uniqueIds.length
     ? await prisma.attendance.groupBy({
-        by: ["studentId", "status"],
+        by: ["studentId", "status", "isHalfDay"],
         where: { studentId: { in: uniqueIds } },
         _count: { _all: true },
       })
     : [];
 
-  const totals = new Map<string, { present: number; absent: number; total: number }>();
+  const totals = new Map<string, { present: number; absent: number; halfDays: number; total: number }>();
   for (const group of groups) {
-    const entry = totals.get(group.studentId) ?? { present: 0, absent: 0, total: 0 };
-    entry.total += group._count._all;
-    if (group.status) entry.present += group._count._all;
-    else entry.absent += group._count._all;
+    const entry = totals.get(group.studentId) ?? { present: 0, absent: 0, halfDays: 0, total: 0 };
+    const count = group._count._all;
+    entry.total += count;
+    if (group.status) {
+      if (group.isHalfDay) {
+        entry.halfDays += count;
+        entry.present += count * 0.5;
+      } else {
+        entry.present += count;
+      }
+    } else {
+      entry.absent += count;
+    }
     totals.set(group.studentId, entry);
   }
 
   const result = new Map<string, AttendanceStats>();
   for (const userId of uniqueIds) {
     const entry = totals.get(userId);
-    const present = entry?.present ?? 0;
+    const present = Math.round((entry?.present ?? 0) * 10) / 10;
     const absent = entry?.absent ?? 0;
+    const halfDays = entry?.halfDays ?? 0;
     const total = entry?.total ?? 0;
     result.set(userId, {
       present,
       absent,
+      halfDays,
       total,
       percentage: total > 0 ? Math.round((present / total) * 1000) / 10 : 100,
       allDaysPresent: total > 0 && absent === 0,
@@ -82,7 +120,7 @@ export async function evaluateStudentAttendanceSummary(
     endDate: Date | null;
     durationDays?: number | null;
   }>,
-  prefetchedRows?: Array<{ studentId: string; date: Date; status: boolean }>
+  prefetchedRows?: Array<{ studentId: string; date: Date; status: boolean; isHalfDay?: boolean }>
 ): Promise<{
   statsByUser: Map<string, AttendanceStats>;
   checksByInternship: Map<string, InternshipAttendanceCheck>;
@@ -96,7 +134,7 @@ export async function evaluateStudentAttendanceSummary(
       : uniqueUserIds.length
         ? await prisma.attendance.findMany({
             where: { studentId: { in: uniqueUserIds } },
-            select: { studentId: true, date: true, status: true },
+            select: { studentId: true, date: true, status: true, isHalfDay: true },
           })
         : [];
 
@@ -113,16 +151,27 @@ export async function evaluateStudentAttendanceSummary(
     const studentRows = rowsByUser.get(userId) ?? [];
     let present = 0;
     let absent = 0;
+    let halfDays = 0;
     for (const row of studentRows) {
-      if (row.status) present++;
-      else absent++;
+      if (row.status) {
+        if (row.isHalfDay) {
+          halfDays++;
+          present += 0.5;
+        } else {
+          present += 1;
+        }
+      } else {
+        absent++;
+      }
     }
-    const total = present + absent;
+    const total = studentRows.length;
+    const roundedPresent = Math.round(present * 10) / 10;
     statsByUser.set(userId, {
-      present,
+      present: roundedPresent,
       absent,
+      halfDays,
       total,
-      percentage: total > 0 ? Math.round((present / total) * 1000) / 10 : 100,
+      percentage: total > 0 ? Math.round((roundedPresent / total) * 1000) / 10 : 100,
       allDaysPresent: total > 0 && absent === 0,
     });
   }
@@ -140,19 +189,27 @@ export async function evaluateStudentAttendanceSummary(
     const endStr = dateOnly(internship.endDate);
 
     let absentDaysInRange = 0;
-    const presentDatesInRange = new Set<string>();
+    // Track effective full-day equivalents per date (2 half-days = 1 full day).
+    const presentWeightByDate = new Map<string, number>();
 
     for (const row of studentRows) {
       const dStr = dateOnly(row.date);
       if (startStr && endStr && dStr && dStr >= startStr && dStr <= endStr) {
-        if (row.status) presentDatesInRange.add(dStr);
-        else absentDaysInRange++;
+        if (row.status) {
+          presentWeightByDate.set(dStr, row.isHalfDay ? 0.5 : 1);
+        } else {
+          absentDaysInRange++;
+        }
       }
     }
 
     const totalRecorded = userStats?.total ?? 0;
     const absentTotal = userStats?.absent ?? 0;
-    const presentDaysInRange = presentDatesInRange.size;
+    let presentDaysInRange = 0;
+    for (const weight of presentWeightByDate.values()) {
+      presentDaysInRange += weight;
+    }
+    presentDaysInRange = Math.round(presentDaysInRange * 10) / 10;
     const percentage = userStats?.percentage ?? 100;
     const allDaysPresent =
       Boolean(startStr && endStr) &&

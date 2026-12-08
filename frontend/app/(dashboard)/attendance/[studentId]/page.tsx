@@ -65,20 +65,24 @@ export default function StudentAttendancePage({
 
   const stats = useMemo(() => {
     const total = fullAttendance.length;
-    const present = fullAttendance.filter((a) => a.isPresent).length;
-    const absent = total - present;
-    const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+    const halfDays = fullAttendance.filter((a) => a.isPresent && a.isHalfDay).length;
+    const fullDays = fullAttendance.filter((a) => a.isPresent && !a.isHalfDay).length;
+    const present = Math.round((fullDays + halfDays * 0.5) * 10) / 10;
+    const absent = fullAttendance.filter((a) => !a.isPresent).length;
+    const rate = total > 0 ? Math.round((present / total) * 1000) / 10 : 0;
     const nightStays = fullAttendance.filter((a) => a.isNightStay).length;
-    const halfDays = fullAttendance.filter((a) => a.isHalfDay).length;
 
     const monthlyData: Record<string, { present: number; absent: number; total: number }> = {};
     fullAttendance.forEach((a) => {
       const month = a.date.substring(0, 7);
       if (!monthlyData[month]) monthlyData[month] = { present: 0, absent: 0, total: 0 };
       monthlyData[month].total++;
-      if (a.isPresent) monthlyData[month].present++;
+      if (a.isPresent) monthlyData[month].present += a.isHalfDay ? 0.5 : 1;
       else monthlyData[month].absent++;
     });
+    for (const m of Object.keys(monthlyData)) {
+      monthlyData[m].present = Math.round(monthlyData[m].present * 10) / 10;
+    }
 
     return { total, present, absent, rate, nightStays, halfDays, monthlyData };
   }, [fullAttendance]);
@@ -226,7 +230,7 @@ export default function StudentAttendancePage({
           { label: "Absent", value: stats.absent, icon: XCircle, color: "text-danger", bg: "bg-danger-light" },
           { label: "Rate", value: `${stats.rate}%`, icon: TrendingUp, color: stats.rate >= 80 ? "text-success" : stats.rate >= 60 ? "text-warning" : "text-danger", bg: stats.rate >= 80 ? "bg-success-light" : stats.rate >= 60 ? "bg-warning-light" : "bg-danger-light" },
           { label: "Night Stays", value: stats.nightStays, icon: Moon, color: "text-indigo-600", bg: "bg-indigo-50" },
-          { label: "Half Days", value: stats.halfDays, icon: Clock, color: "text-amber-600", bg: "bg-amber-50" },
+          { label: "Half Days (2 = 1 Full)", value: stats.halfDays, icon: Clock, color: "text-amber-600", bg: "bg-amber-50" },
         ].map((s, i) => {
           const Icon = s.icon;
           return (
@@ -324,8 +328,11 @@ export default function StudentAttendancePage({
               {calendarDays.map(({ date, isCurrentMonth }) => {
                 const log = attendanceByDate.get(formatDateKey(date));
                 const isWeekend = date.getDay() === 0 || date.getDay() === 6;
+                const isHalfDay = Boolean(log?.isPresent && log.isHalfDay);
                 const cellClass = log
-                  ? log.isPresent
+                  ? isHalfDay
+                    ? "border-amber-400/60 text-amber-900"
+                    : log.isPresent
                     ? "border-success/30 bg-success-light/30 text-success"
                     : "border-danger/30 bg-danger-light/30 text-danger"
                   : isWeekend
@@ -333,15 +340,37 @@ export default function StudentAttendancePage({
                   : "border-border-light bg-white text-text-primary";
 
                 return (
-                  <div key={formatDateKey(date)} className={`min-h-20 rounded-xl border p-2 sm:min-h-28 sm:p-3 ${cellClass} ${!isCurrentMonth ? 'opacity-35' : ''}`}>
+                  <div
+                    key={formatDateKey(date)}
+                    style={
+                      isHalfDay
+                        ? { background: "linear-gradient(135deg, rgba(16, 185, 129, 0.24) 50%, rgba(245, 158, 11, 0.28) 50%)" }
+                        : undefined
+                    }
+                    className={`min-h-20 rounded-xl border p-2 sm:min-h-28 sm:p-3 ${cellClass} ${!isCurrentMonth ? 'opacity-35' : ''}`}
+                  >
                     <div className="flex items-start justify-between gap-1">
                       <span className="text-xs font-bold sm:text-sm">{date.getDate()}</span>
-                      {log && (log.isPresent ? <CheckCircle2 size={15} /> : <XCircle size={15} />)}
+                      {log && (log.isPresent ? <CheckCircle2 size={15} className={isHalfDay ? "text-amber-700" : undefined} /> : <XCircle size={15} />)}
                     </div>
                     {log ? (
                       <div className="mt-3 space-y-1">
-                        <span className={`inline-flex rounded-md px-1.5 py-0.5 text-[9px] font-bold sm:text-[10px] ${log.isPresent ? 'bg-success/15' : 'bg-danger/15'}`}>{log.isPresent ? 'Present' : 'Absent'}</span>
-                        {log.isHalfDay && <span className="block text-[9px] font-medium text-amber-700">Half day</span>}
+                        <span
+                          className={`inline-flex rounded-md px-1.5 py-0.5 text-[9px] font-bold sm:text-[10px] ${
+                            isHalfDay
+                              ? "text-amber-950 border border-amber-400/50"
+                              : log.isPresent
+                              ? "bg-success/15"
+                              : "bg-danger/15"
+                          }`}
+                          style={
+                            isHalfDay
+                              ? { background: "linear-gradient(90deg, rgba(16, 185, 129, 0.3) 50%, rgba(245, 158, 11, 0.35) 50%)" }
+                              : undefined
+                          }
+                        >
+                          {isHalfDay ? "Half Day (0.5)" : log.isPresent ? "Present" : "Absent"}
+                        </span>
                         {log.isNightStay && <span className="block text-[9px] font-medium text-indigo-700">Night stay</span>}
                       </div>
                     ) : isCurrentMonth && isWeekend ? <span className="mt-3 block text-[9px] text-text-muted">Weekend</span> : null}
@@ -349,6 +378,9 @@ export default function StudentAttendancePage({
                 );
               })}
             </div>
+            <p className="mt-4 text-xs text-text-muted">
+              Green = Full Day (1.0) · Half Green/Amber = Half Day (0.5, 2 Half Days = 1 Full Day) · Red = Absent.
+            </p>
           </div>
         )}
       </div>

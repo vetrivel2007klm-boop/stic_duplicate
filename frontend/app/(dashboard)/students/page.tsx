@@ -51,8 +51,25 @@ export default function StudentsPage() {
   const [mounted, setMounted] = useState(false);
   const [role, setRole] = useState<string>("ADMIN");
 
+  const updateCurrentPage = (page: number) => {
+    const safeNext = Math.max(1, page);
+    setCurrentPage(safeNext);
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem("students_current_page", String(safeNext));
+      const nextUrl = safeNext > 1 ? `/students?page=${safeNext}` : "/students";
+      window.history.replaceState(null, "", nextUrl);
+    }
+  };
+
   useEffect(() => {
     setMounted(true);
+    const params = new URLSearchParams(window.location.search);
+    const rawPage = params.get("page") ?? sessionStorage.getItem("students_current_page");
+    const parsedPage = rawPage ? Number.parseInt(rawPage, 10) : 1;
+    if (Number.isFinite(parsedPage) && parsedPage > 1) {
+      setCurrentPage(parsedPage);
+      sessionStorage.setItem("students_current_page", String(parsedPage));
+    }
     void loadStudents(students.length > 0);
     const currentRole = localStorage.getItem("role") || "ADMIN";
     setRole(currentRole);
@@ -539,7 +556,7 @@ export default function StudentsPage() {
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                setCurrentPage(1);
+                updateCurrentPage(1);
               }}
               className="input-field !pl-10 text-[13px]"
             />
@@ -550,7 +567,7 @@ export default function StudentsPage() {
                 key={s}
                 onClick={() => {
                   setStatusFilter(s);
-                  setCurrentPage(1);
+                  updateCurrentPage(1);
                 }}
                 className={`
                   px-3 py-2 rounded-lg text-[12px] font-semibold border-0 cursor-pointer transition-all whitespace-nowrap
@@ -594,7 +611,8 @@ export default function StudentsPage() {
                     className="p-3.5 rounded-lg border border-border-light hover:border-primary/20 transition-all bg-surface"
                   >
                     <Link
-                      href={`/students/${s.id}`}
+                      href={safePage > 1 ? `/students/${s.id}?page=${safePage}` : `/students/${s.id}`}
+                      onClick={() => sessionStorage.setItem("students_current_page", String(safePage))}
                       className="flex items-center gap-3 no-underline mb-2.5"
                     >
                       <span className="text-[11px] font-bold text-text-muted w-6 text-center flex-shrink-0">
@@ -627,7 +645,8 @@ export default function StudentsPage() {
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          router.push(`/students/${s.id}`);
+                          sessionStorage.setItem("students_current_page", String(safePage));
+                          router.push(safePage > 1 ? `/students/${s.id}?page=${safePage}` : `/students/${s.id}`);
                         }}
                         className="p-1.5 rounded text-text-muted hover:text-primary hover:bg-primary-light transition-all border-0 bg-transparent cursor-pointer"
                         title="Edit Student"
@@ -721,14 +740,21 @@ export default function StudentsPage() {
                     return (
                       <tr
                         key={s.id}
-                        onClick={() => router.push(`/students/${s.id}`)}
+                        onClick={() => {
+                          sessionStorage.setItem("students_current_page", String(safePage));
+                          router.push(safePage > 1 ? `/students/${s.id}?page=${safePage}` : `/students/${s.id}`);
+                        }}
                         className="table-row border-b border-border-light last:border-0 cursor-pointer hover:bg-primary-light/10 transition-colors"
                       >
                         <td className="px-4 py-3 text-[12px] text-text-muted font-medium w-16">
                           {pageOffset + index + 1}
                         </td>
                         <td className="px-4 py-3">
-                          <Link href={`/students/${s.id}`} className="flex items-center gap-2.5 no-underline group">
+                          <Link
+                            href={safePage > 1 ? `/students/${s.id}?page=${safePage}` : `/students/${s.id}`}
+                            onClick={() => sessionStorage.setItem("students_current_page", String(safePage))}
+                            className="flex items-center gap-2.5 no-underline group"
+                          >
                             <div className="w-8 h-8 rounded-full bg-primary-light flex items-center justify-center flex-shrink-0">
                               <span className="text-[11px] font-bold text-primary" style={{ fontFamily: "Sora, sans-serif" }}>
                                 {s.fullName.split(" ").map((n) => n[0]).join("").slice(0, 2)}
@@ -756,7 +782,8 @@ export default function StudentsPage() {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                router.push(`/students/${s.id}`);
+                                sessionStorage.setItem("students_current_page", String(safePage));
+                                router.push(safePage > 1 ? `/students/${s.id}?page=${safePage}` : `/students/${s.id}`);
                               }}
                               className="p-1.5 rounded text-text-muted hover:text-primary hover:bg-primary-light transition-all border-0 bg-transparent cursor-pointer"
                               title="Edit Student"
@@ -831,7 +858,7 @@ export default function StudentsPage() {
           currentPage={safePage}
           totalItems={filtered.length}
           pageSize={STUDENTS_PAGE_SIZE}
-          onPageChange={setCurrentPage}
+          onPageChange={updateCurrentPage}
           itemLabel="students"
         />
       </div>

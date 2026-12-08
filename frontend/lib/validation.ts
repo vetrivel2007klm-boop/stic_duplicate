@@ -47,6 +47,25 @@ export function validateEmail(raw: string | null | undefined, label = "Email add
   return { valid: true, value };
 }
 
+export function suggestMentorEmail(name: string): string {
+  const cleaned = name
+    .trim()
+    .toLowerCase()
+    .replace(/^(dr|mr|mrs|ms|prof)\.?\s+/i, "")
+    .replace(/[^a-z0-9]+/g, ".")
+    .replace(/^\.+|\.+$/g, "");
+  return cleaned ? `${cleaned}@sairam.edu.in` : "";
+}
+
+export function validateMentorEmail(raw: string | null | undefined, label = "Mentor email"): ValidationResult<string> {
+  const base = validateEmail(raw, label);
+  if (!base.valid) return base;
+  if (!/^[a-z0-9._-]+@sairam\.edu\.in$/.test(base.value)) {
+    return { valid: false, error: "Mentor email must be in the format name@sairam.edu.in." };
+  }
+  return base;
+}
+
 export function validatePassword(raw: string | null | undefined, label = "Password"): ValidationResult<string> {
   const value = raw ?? "";
   if (!value) return { valid: false, error: `${label} is required.` };

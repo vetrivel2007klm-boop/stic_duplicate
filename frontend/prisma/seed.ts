@@ -23,12 +23,35 @@ async function seed() {
     console.log('Created Admin account: admin@stic.edu.in / admin');
   }
 
-  // 2. Seed Departments
+  // 2. Seed all institutional departments
   const depts = [
+    'Civil Engineering',
     'Computer Science & Engineering',
+    'Electrical and Electronics Engineering',
     'Electronics & Communication Engineering',
+    'Electronics and Instrumentation Engineering',
+    'Mechanical Engineering',
+    'Mechatronics Engineering',
+    'Computer and Communication Engineering',
+    'Computer Science and Engineering (Artificial Intelligence and Machine Learning)',
+    'Computer Science and Engineering (Cyber Security)',
+    'Computer Science and Engineering (Internet of Things)',
     'Information Technology',
     'Artificial Intelligence & Data Science',
+    'Computer Science and Business Systems (B.Tech)',
+    'Big Data Analytics (M.E.)',
+    'CAD/CAM Engineering (M.E.)',
+    'Communication Systems (M.E.)',
+    'Computer Science and Engineering (M.E.)',
+    'Power Electronics and Drives (M.E.)',
+    'Industrial Safety Engineering (M.E.)',
+    'Embedded System Technologies (M.E.)',
+    'Computer Science and Engineering With Specialization in Networks (M.E.)',
+    'Defence Technology (M.E.)',
+    'Master of Business Administration (MBA)',
+    'Computer Science and Engineering (5 Years Integrated)',
+    'Integrated & Postgraduate Programs (M.E. / M.Tech)',
+    'Foundational Engineering Department',
   ];
   const deptMap: Record<string, string> = {};
   for (const name of depts) {
@@ -131,6 +154,12 @@ async function seed() {
       });
     }
     projectMap[demoProject.name] = project.id;
+  }
+
+  if (process.env.SEED_DEMO_STUDENTS !== 'true') {
+    console.log('Skipping demo student records (set SEED_DEMO_STUDENTS=true to include them).');
+    console.log('Database seeding finished.');
+    return;
   }
 
   // 6. Seed ten complete, repeatable demo student records for the mentor portal.

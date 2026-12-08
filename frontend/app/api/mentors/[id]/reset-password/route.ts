@@ -3,6 +3,7 @@ import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
 import { DEFAULT_MENTOR_PASSWORD } from "@/lib/server/mentors";
+import { sendMentorWelcomeEmail } from "@/lib/server/email";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle("Failed to reset mentor password", async () => {
@@ -28,8 +29,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       });
     }
 
+    void sendMentorWelcomeEmail({
+      toEmail: mentor.email,
+      mentorName: mentor.name,
+      initialPassword: password,
+      isPasswordReset: true,
+    }).catch((err) => {
+      console.warn("Mentor password reset, but email failed:", err);
+    });
+
     return Response.json({
-      message: `Password for mentor ${mentor.name} reset successfully to default password (${password})`,
+      message: `Password for mentor ${mentor.name} reset to default (${password}) and emailed to ${mentor.email}`,
     });
   });
 }

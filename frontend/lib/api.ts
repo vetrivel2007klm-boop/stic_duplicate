@@ -270,7 +270,7 @@ export const api = {
           headers: getAuthHeaders(),
         });
         if (res.ok) {
-          verifiedTokenCache = { token, expiresAt: Date.now() + 30_000 };
+          verifiedTokenCache = { token, expiresAt: Date.now() + 120_000 };
           return true;
         }
         verifiedTokenCache = null;
@@ -313,7 +313,7 @@ export const api = {
     }
     const payload = await res.json();
     if (payload?.access_token) {
-      verifiedTokenCache = { token: payload.access_token, expiresAt: Date.now() + 30_000 };
+      verifiedTokenCache = { token: payload.access_token, expiresAt: Date.now() + 120_000 };
     }
     return payload;
   },
@@ -993,7 +993,7 @@ export const api = {
     return transformAttendance(data);
   },
 
-  async updateHalfDay(attendanceId: number, isHalfDay: boolean, checkOut?: string): Promise<AttendanceLog> {
+  async updateHalfDay(attendanceId: number | string, isHalfDay: boolean, checkOut?: string): Promise<AttendanceLog> {
     const res = await fetch(`${API_BASE}/attendance/${attendanceId}/half-day`, {
       method: "PUT",
       headers: getAuthHeaders(),
@@ -1033,7 +1033,7 @@ export const api = {
       mode,
     };
     if (date) payload.date = date;
-    if (isHalfDay) payload.is_half_day = true;
+    if (typeof isHalfDay === "boolean") payload.is_half_day = isHalfDay;
     const res = await fetch(`${API_BASE}/attendance/batch-scan`, {
       method: "POST",
       headers: getAuthHeaders(),
@@ -1101,7 +1101,7 @@ export const api = {
     }
     const payload = await res.json();
     if (payload?.access_token) {
-      verifiedTokenCache = { token: payload.access_token, expiresAt: Date.now() + 30_000 };
+      verifiedTokenCache = { token: payload.access_token, expiresAt: Date.now() + 120_000 };
     }
     return payload;
   },

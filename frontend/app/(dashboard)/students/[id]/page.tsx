@@ -87,6 +87,7 @@ export default function StudentProfilePage({
   const [editing, setEditing] = useState(false);
   
   const [saving, setSaving] = useState(false);
+  const [returnPage, setReturnPage] = useState<number>(1);
   const [extendInternshipId, setExtendInternshipId] = useState<string | number | null>(null);
   const [extendCurrentEndDate, setExtendCurrentEndDate] = useState("");
   const [extendDate, setExtendDate] = useState("");
@@ -125,6 +126,13 @@ export default function StudentProfilePage({
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const rawPage = params.get("page") ?? sessionStorage.getItem("students_current_page");
+    const parsedPage = rawPage ? Number.parseInt(rawPage, 10) : 1;
+    if (Number.isFinite(parsedPage) && parsedPage > 1) {
+      setReturnPage(parsedPage);
+      sessionStorage.setItem("students_current_page", String(parsedPage));
+    }
     const currentRole = localStorage.getItem("role") || "ADMIN";
     setRole(currentRole);
     setLoadingInternships(true);
@@ -167,7 +175,9 @@ export default function StudentProfilePage({
     return parsed.toISOString().split("T")[0];
   }, [extendCurrentEndDate]);
 
-  const presentDays = fullAttendance.filter((a) => a.isPresent).length;
+  const backToStudentsHref = returnPage > 1 ? `/students?page=${returnPage}` : "/students";
+  const selfProfileHref = returnPage > 1 ? `/students/${id}?page=${returnPage}` : `/students/${id}`;
+  const presentDays = fullAttendance.reduce((sum, a) => sum + (a.isPresent ? (a.isHalfDay ? 0.5 : 1) : 0), 0);
   const totalDays = fullAttendance.length;
   const attendanceRate = totalDays > 0 ? Math.round((presentDays / totalDays) * 100) : 0;
 
@@ -177,7 +187,7 @@ export default function StudentProfilePage({
         <p className="text-[14px] font-medium" style={{ fontFamily: "Sora, sans-serif" }}>
           Student not found
         </p>
-        <Link href="/students" className="btn-primary mt-4 no-underline">
+        <Link href={backToStudentsHref} className="btn-primary mt-4 no-underline">
           Back to Students
         </Link>
       </div>
@@ -258,7 +268,7 @@ export default function StudentProfilePage({
       dispatch({ type: "UPDATE_STUDENT", payload: updatedStudent });
       setEditing(false);
       setNotice("Student details saved successfully.");
-      router.replace(`/students/${id}`);
+      router.replace(selfProfileHref);
       void api.getInternshipsByStudent(id).then(setInternships).catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update student");
@@ -272,7 +282,7 @@ export default function StudentProfilePage({
     try {
       await api.deleteStudent(id);
       dispatch({ type: "DELETE_STUDENT", payload: id });
-      router.push("/students");
+      router.push(backToStudentsHref);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete student");
       setDeleting(false);
@@ -351,7 +361,7 @@ export default function StudentProfilePage({
       {/* Header */}
       <div className="flex items-center gap-3 mb-5 animate-fade-in">
         <Link
-          href="/students"
+          href={backToStudentsHref}
           className="p-2 rounded-lg border border-border hover:bg-surface transition-all no-underline text-text-secondary"
         >
           <ArrowLeft size={16} />
@@ -393,7 +403,7 @@ export default function StudentProfilePage({
                 {saving ? <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Save size={14} />}
                 {saving ? "Saving..." : "Save"}
               </button>
-              <button onClick={() => { setEditing(false); setError(""); router.replace(`/students/${id}`); }} className="btn-secondary py-2 px-3 text-[12px]">
+              <button onClick={() => { setEditing(false); setError(""); router.replace(selfProfileHref); }} className="btn-secondary py-2 px-3 text-[12px]">
                 <X size={14} />
               </button>
             </div>

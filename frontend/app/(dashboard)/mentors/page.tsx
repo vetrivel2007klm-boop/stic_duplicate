@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { useLiveSync } from "@/lib/store";
 import { api } from "@/lib/api";
 import { Mentor } from "@/lib/types";
-import { sanitizePhoneInput, validateEmail, validateName, validatePhone } from "@/lib/validation";
+import { sanitizePhoneInput, suggestMentorEmail, validateEmail, validateMentorEmail, validateName, validatePhone } from "@/lib/validation";
 import {
   Search,
   Plus,
@@ -48,6 +48,7 @@ export default function MentorsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingMentor, setEditingMentor] = useState<Mentor | null>(null);
   const [formData, setFormData] = useState({ name: "", email: "", phone: "" });
+  const [emailTouched, setEmailTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Alert & Confirm Modal State
@@ -100,12 +101,14 @@ export default function MentorsPage() {
 
   const handleOpenAddModal = () => {
     setEditingMentor(null);
+    setEmailTouched(false);
     setFormData({ name: "", email: "", phone: "" });
     setModalOpen(true);
   };
 
   const handleOpenEditModal = (mentor: Mentor) => {
     setEditingMentor(mentor);
+    setEmailTouched(true);
     setFormData({
       name: mentor.name || "",
       email: mentor.email || "",
@@ -121,7 +124,12 @@ export default function MentorsPage() {
       showAlert(nameCheck.error, "warning");
       return;
     }
-    const emailCheck = validateEmail(formData.email);
+    const emailUnchanged = Boolean(
+      editingMentor && formData.email.trim().toLowerCase() === (editingMentor.email || "").toLowerCase()
+    );
+    const emailCheck = emailUnchanged
+      ? validateEmail(formData.email)
+      : validateMentorEmail(formData.email);
     if (!emailCheck.valid) {
       showAlert(emailCheck.error, "warning");
       return;
@@ -146,7 +154,7 @@ export default function MentorsPage() {
         showAlert("Mentor details updated successfully!", "success");
       } else {
         await api.createMentor(payload);
-        showAlert("New mentor added successfully! Default password: mentor123 (must change on first login).", "success");
+        showAlert(`New mentor added! Login credentials sent to ${emailCheck.value} (default password: mentor123).`, "success");
       }
       setModalOpen(false);
       await loadMentors();
@@ -528,9 +536,14 @@ export default function MentorsPage() {
                 <input
                   type="text"
                   value={formData.name}
-                  onChange={(e) =>
-                    setFormData({ ...formData, name: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setFormData((prev) => ({
+                      ...prev,
+                      name: nextName,
+                      email: !editingMentor && !emailTouched ? suggestMentorEmail(nextName) : prev.email,
+                    }));
+                  }}
                   placeholder="Dr. Rajesh Kumar"
                   className="input-field text-[13px] px-3.5 py-2.5"
                   required
@@ -538,17 +551,21 @@ export default function MentorsPage() {
               </div>
 
               <div>
-                <label className="label mb-1.5">Email Address *</label>
+                <label className="label mb-1.5">Email Address (name@sairam.edu.in) *</label>
                 <input
                   type="email"
                   value={formData.email}
-                  onChange={(e) =>
-                    setFormData({ ...formData, email: e.target.value })
-                  }
-                  placeholder="mentor@stic.edu.in"
+                  onChange={(e) => {
+                    setEmailTouched(true);
+                    setFormData({ ...formData, email: e.target.value });
+                  }}
+                  placeholder="name@sairam.edu.in"
                   className="input-field text-[13px] px-3.5 py-2.5"
                   required
                 />
+                <p className="text-[11px] text-text-muted mt-1">
+                  Format: name@sairam.edu.in — login credentials will be sent to this email.
+                </p>
               </div>
 
               <div>

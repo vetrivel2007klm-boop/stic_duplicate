@@ -92,6 +92,7 @@ const AppContext = createContext<AppContextType | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const studentsRequestRef = useRef<Promise<void> | null>(null);
+  const lastStudentsLoadedAtRef = useRef<number>(0);
 
   useEffect(() => {
     const token = localStorage.getItem("token");
@@ -104,6 +105,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (studentsRequestRef.current) {
       return studentsRequestRef.current;
     }
+    if (silent && lastStudentsLoadedAtRef.current > 0 && Date.now() - lastStudentsLoadedAtRef.current < 15_000) {
+      return;
+    }
 
     const request = (async () => {
       const role = localStorage.getItem('role');
@@ -114,6 +118,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!silent) dispatch({ type: "SET_LOADING", payload: true });
       try {
         const students = role === 'MENTOR' ? await api.getMentorStudents() : await api.getStudents();
+        lastStudentsLoadedAtRef.current = Date.now();
         dispatch({ type: "SET_STUDENTS", payload: students });
         dispatch({ type: "SET_ERROR", payload: null });
       } catch (err) {
@@ -137,36 +142,47 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [state.isAuthenticated, loadStudents]);
 
-  // Automatically re-sync students whenever a DB mutation occurs, tab focuses, or every 4s while visible
-  // so records inserted directly in Prisma Studio (online or localhost) reflect immediately.
+  // Re-sync students when a DB mutation occurs or after returning to the tab after 15s+
   useEffect(() => {
     if (!state.isAuthenticated) return;
 
-    let lastSyncAt = 0;
-    const syncStudents = (event?: Event) => {
+    let lastMutationSyncAt = 0;
+    let lastFocusSyncAt = 0;
+    const syncOnMutation = (event?: Event) => {
       const custom = event as CustomEvent<{ skipStudents?: boolean }> | undefined;
-      if (custom?.detail?.skipStudents) return;
+      if (custom?.detail?.skipStudents) {
+        lastStudentsLoadedAtRef.current = Date.now();
+        return;
+      }
       const now = Date.now();
-      if (now - lastSyncAt < 350) return;
-      lastSyncAt = now;
+      if (now - lastMutationSyncAt < 350) return;
+      lastMutationSyncAt = now;
+      lastStudentsLoadedAtRef.current = 0;
+      void loadStudents(true);
+    };
+
+    const syncOnFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusSyncAt < 15_000) return;
+      lastFocusSyncAt = now;
       void loadStudents(true);
     };
 
     const handleVisibility = () => {
-      if (document.visibilityState === "visible") syncStudents();
+      if (document.visibilityState === "visible") syncOnFocus();
     };
 
     const pollTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible") syncStudents();
+      if (document.visibilityState === "visible") syncOnFocus();
     }, 30000);
 
-    window.addEventListener(DB_UPDATED_EVENT, syncStudents);
-    window.addEventListener("focus", syncStudents);
+    window.addEventListener(DB_UPDATED_EVENT, syncOnMutation);
+    window.addEventListener("focus", syncOnFocus);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.clearInterval(pollTimer);
-      window.removeEventListener(DB_UPDATED_EVENT, syncStudents);
-      window.removeEventListener("focus", syncStudents);
+      window.removeEventListener(DB_UPDATED_EVENT, syncOnMutation);
+      window.removeEventListener("focus", syncOnFocus);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [state.isAuthenticated, loadStudents]);
@@ -238,35 +254,40 @@ export function useLiveSync(
 
     let inFlight = false;
     let lastRunAt = 0;
+    let lastFocusRunAt = 0;
 
-    const trigger = () => {
+    const trigger = (isFocusEvent = false) => {
       const now = Date.now();
       if (inFlight || now - lastRunAt < 400) return;
+      if (isFocusEvent && now - lastFocusRunAt < 15_000) return;
       lastRunAt = now;
+      if (isFocusEvent) lastFocusRunAt = now;
       inFlight = true;
       Promise.resolve(refreshRef.current()).finally(() => {
         inFlight = false;
       });
     };
 
+    const handleMutation = () => trigger(false);
+    const handleFocus = () => trigger(true);
     const handleVisibility = () => {
-      if (document.visibilityState === "visible") trigger();
+      if (document.visibilityState === "visible") trigger(true);
     };
 
     const pollTimer =
       pollMs > 0
         ? window.setInterval(() => {
-            if (document.visibilityState === "visible") trigger();
+            if (document.visibilityState === "visible") trigger(true);
           }, pollMs)
         : null;
 
-    window.addEventListener(DB_UPDATED_EVENT, trigger);
-    window.addEventListener("focus", trigger);
+    window.addEventListener(DB_UPDATED_EVENT, handleMutation);
+    window.addEventListener("focus", handleFocus);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       if (pollTimer !== null) window.clearInterval(pollTimer);
-      window.removeEventListener(DB_UPDATED_EVENT, trigger);
-      window.removeEventListener("focus", trigger);
+      window.removeEventListener(DB_UPDATED_EVENT, handleMutation);
+      window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [enabled, pollMs]);

@@ -36,33 +36,64 @@ export default function DashboardLayout({
   const [showMentorPwdModal, setShowMentorPwdModal] = useState(false);
 
   useEffect(() => {
-    const checkAuth = async () => {
-      const currentRole = localStorage.getItem("role") || "ADMIN";
-      setRole(currentRole);
-      setUserName(localStorage.getItem("studentName") || "");
+    const parseJwtUnexpired = (token: string | null): boolean => {
+      if (!token) return false;
+      try {
+        const payloadPart = token.split(".")[1];
+        if (!payloadPart) return false;
+        const decoded = JSON.parse(atob(payloadPart.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number };
+        if (typeof decoded.exp === "number" && decoded.exp * 1000 <= Date.now()) {
+          return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const token = localStorage.getItem("token");
+    const currentRole = localStorage.getItem("role") || "ADMIN";
+    setRole(currentRole);
+    setUserName(localStorage.getItem("studentName") || "");
+
+    const hasOptimisticToken = parseJwtUnexpired(token);
+    if (hasOptimisticToken) {
+      // Unblock initial dashboard paint immediately instead of stalling on a round-trip spinner.
+      setIsValid(true);
+      setAuthChecked(true);
+      dispatch({ type: "LOGIN" });
+    }
+
+    const verifyInBackground = async () => {
       const valid = await api.verifyToken();
-      setIsValid(valid);
-      if (valid) {
+      if (!valid) {
+        setIsValid(false);
+        setAuthChecked(true);
+        localStorage.removeItem("token");
+        router.replace("/login");
+        return;
+      }
+      if (!hasOptimisticToken) {
+        setIsValid(true);
+        setAuthChecked(true);
         dispatch({ type: "LOGIN" });
-        if (currentRole === "MENTOR") {
-          try {
-            const me = await api.getMentorMe();
+      }
+      if (currentRole === "MENTOR") {
+        api.getMentorMe()
+          .then((me) => {
             setMentorProfile(me);
             if (me.name) {
               setUserName(me.name);
               localStorage.setItem("studentName", me.name);
             }
-          } catch (err) {
+          })
+          .catch((err) => {
             console.error("Failed to fetch mentor profile:", err);
-          }
-        }
-      } else {
-        localStorage.removeItem("token");
-        router.replace("/login");
+          });
       }
-      setAuthChecked(true);
     };
-    checkAuth();
+
+    void verifyInBackground();
   }, [router, dispatch]);
 
   useEffect(() => {

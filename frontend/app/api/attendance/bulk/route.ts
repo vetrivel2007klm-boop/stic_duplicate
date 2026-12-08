@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
-import { syncInternshipStatusByStudentIds } from "@/lib/server/internships";
+import { isInternshipAttendanceEligible, syncInternshipStatusByStudentIds } from "@/lib/server/internships";
 import { sendAbsenceNotificationEmail } from "@/lib/server/email";
 
 type AttendanceInput = Record<string, unknown>;
@@ -62,6 +62,27 @@ export async function POST(request: Request) {
     const uniqueStudentIds = Array.from(new Set(parsedEntries.map((e) => e.studentId)));
     const uniqueDays = Array.from(new Map(parsedEntries.map((e) => [e.dateLabel, e.day])).values());
 
+    // Enforce eligibility: completed internships and students past their endDate cannot get attendance.
+    const latestInternships = uniqueStudentIds.length
+      ? await prisma.internship.findMany({
+          where: { stuId: { in: uniqueStudentIds } },
+          orderBy: { createdAt: "desc" },
+          select: { stuId: true, status: true, startDate: true, endDate: true, compCertUrl: true },
+        })
+      : [];
+    const latestInternshipByStudent = new Map<string, (typeof latestInternships)[number]>();
+    for (const row of latestInternships) {
+      if (!latestInternshipByStudent.has(row.stuId)) {
+        latestInternshipByStudent.set(row.stuId, row);
+      }
+    }
+    for (const entry of parsedEntries) {
+      const check = isInternshipAttendanceEligible(latestInternshipByStudent.get(entry.studentId), entry.dateLabel);
+      if (!check.eligible) {
+        throw new HttpError(400, check.reason);
+      }
+    }
+
     // Fetch existing attendance status in one query so repeated saves do not resend duplicate absent emails.
     const existingRows =
       uniqueStudentIds.length > 0 && uniqueDays.length > 0
@@ -89,7 +110,9 @@ export async function POST(request: Request) {
     });
 
     await Promise.all(upserts);
-    await syncInternshipStatusByStudentIds(uniqueStudentIds);
+    void syncInternshipStatusByStudentIds(uniqueStudentIds).catch((err) => {
+      console.warn("Async status sync after bulk attendance failed:", err);
+    });
 
     const newlyAbsent = Array.from(newlyAbsentMap.values());
     if (newlyAbsent.length > 0) {

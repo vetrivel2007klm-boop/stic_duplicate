@@ -49,7 +49,7 @@ export async function formatStudents(
   students: StudentForFormat[],
   options?: {
     skipAttendanceQuery?: boolean;
-    prefetchedAttendance?: Array<{ studentId: string; date: Date; status: boolean }>;
+    prefetchedAttendance?: Array<{ studentId: string; date: Date; status: boolean; isHalfDay?: boolean }>;
   }
 ) {
   const latestInternships = students
@@ -125,7 +125,7 @@ export async function formatStudent(
   student: StudentForFormat,
   options?: {
     skipAttendanceQuery?: boolean;
-    prefetchedAttendance?: Array<{ studentId: string; date: Date; status: boolean }>;
+    prefetchedAttendance?: Array<{ studentId: string; date: Date; status: boolean; isHalfDay?: boolean }>;
   }
 ) {
   const [formatted] = await formatStudents([student], options);

@@ -4,14 +4,15 @@ import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
 import { DEFAULT_MENTOR_PASSWORD, MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
 import { appCache } from "@/lib/server/tokens/cache";
-import { validateEmail, validateName, validatePhone } from "@/lib/validation";
+import { sendMentorWelcomeEmail } from "@/lib/server/email";
+import { validateMentorEmail, validateName, validatePhone } from "@/lib/validation";
 
 export async function GET(request: Request) {
   return handle("Failed to fetch mentors", async () => {
     await requireUser(request, ["ADMIN", "MENTOR"]);
     const payload = await appCache.get(
       "portal:mentors:list",
-      20,
+      60,
       async () => {
         const [mentors, attendanceRows] = await Promise.all([
           prisma.mentor.findMany({
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
             orderBy: { name: "asc" },
           }),
           prisma.attendance.findMany({
-            select: { studentId: true, date: true, status: true },
+            select: { studentId: true, date: true, status: true, isHalfDay: true },
           }),
         ]);
         return Promise.all(mentors.map((mentor) => formatMentor(mentor, attendanceRows)));
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
     const body = await readJson(request);
     const nameCheck = validateName(str(body.name), "Mentor name");
     if (!nameCheck.valid) throw new HttpError(400, nameCheck.error);
-    const emailCheck = validateEmail(str(body.email));
+    const emailCheck = validateMentorEmail(str(body.email));
     if (!emailCheck.valid) throw new HttpError(400, emailCheck.error);
     const phoneCheck = validatePhone(str(body.phone), { required: false });
     if (!phoneCheck.valid) throw new HttpError(400, phoneCheck.error);
@@ -63,6 +64,15 @@ export async function POST(request: Request) {
     const mentor = await prisma.mentor.create({
       data: { userId: user.id, name, email, phone },
     });
+
+    void sendMentorWelcomeEmail({
+      toEmail: email,
+      mentorName: name,
+      initialPassword: DEFAULT_MENTOR_PASSWORD,
+    }).catch((err) => {
+      console.warn("Mentor created, but credentials email failed:", err);
+    });
+
     return Response.json(await formatMentor(mentor), { status: 201 });
   });
 }

@@ -492,7 +492,10 @@ function StudentDashboardContent() {
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const canUploadProjectDoc = Boolean(profile.end_date && todayStr >= String(profile.end_date).slice(0, 10));
-  const presentCount = attendance.filter((a) => a.status).length;
+  const fullPresentDays = attendance.filter((a) => a.status && !a.is_half_day).length;
+  const halfPresentDays = attendance.filter((a) => a.status && a.is_half_day).length;
+  const presentCount = Math.round((fullPresentDays + halfPresentDays * 0.5) * 10) / 10;
+  const absentCount = attendance.filter((a) => !a.status).length;
   const totalDays = attendance.length;
   const attendancePercentage = profile.attendance_percentage ?? (totalDays > 0 ? Math.round((presentCount / totalDays) * 1000) / 10 : 0);
   const isStudyingFlow = !profile.project_name && !profile.domain && !profile.internship_id;
@@ -1125,6 +1128,9 @@ function StudentDashboardContent() {
             <p className="text-2xl font-bold text-success" style={{ fontFamily: "Sora, sans-serif" }}>
               {presentCount}
             </p>
+            {halfPresentDays > 0 && (
+              <p className="text-[11px] text-amber-700 mt-1">{halfPresentDays} half-day (2 half = 1 full)</p>
+            )}
           </div>
 
           <div className="card p-4">
@@ -1133,7 +1139,7 @@ function StudentDashboardContent() {
               <span className="text-xs font-bold text-text-muted uppercase tracking-wider">Absent</span>
             </div>
             <p className="text-2xl font-bold text-danger" style={{ fontFamily: "Sora, sans-serif" }}>
-              {totalDays - presentCount}
+              {absentCount}
             </p>
           </div>
 
@@ -1198,9 +1204,12 @@ function StudentDashboardContent() {
                   {calendarDays.map(({ date, isCurrentMonth }) => {
                     const record = attendanceByDate.get(formatDateKey(date));
                     const isWeekend = date.getDay() === 0 || date.getDay() === 6;
+                    const isHalfDay = Boolean(record?.status && record.is_half_day);
                     const dateLabel = date.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
                     const recordClass = record
-                      ? record.status
+                      ? isHalfDay
+                        ? "border-amber-400/60 text-amber-900"
+                        : record.status
                         ? "border-success/30 bg-success-light/30 text-success"
                         : "border-danger/30 bg-danger-light/30 text-danger"
                       : isWeekend
@@ -1210,19 +1219,36 @@ function StudentDashboardContent() {
                     return (
                       <div
                         key={formatDateKey(date)}
-                        title={record ? `${dateLabel}: ${record.status ? 'Present' : 'Absent'}` : dateLabel}
+                        title={record ? `${dateLabel}: ${isHalfDay ? 'Half Day (0.5)' : record.status ? 'Present' : 'Absent'}` : dateLabel}
+                        style={
+                          isHalfDay
+                            ? { background: "linear-gradient(135deg, rgba(16, 185, 129, 0.24) 50%, rgba(245, 158, 11, 0.28) 50%)" }
+                            : undefined
+                        }
                         className={`min-h-20 rounded-xl border p-2 sm:min-h-28 sm:p-3 ${recordClass} ${!isCurrentMonth ? 'opacity-35' : ''}`}
                       >
                         <div className="flex items-start justify-between gap-1">
                           <span className="text-xs font-bold sm:text-sm">{date.getDate()}</span>
-                          {record && (record.status ? <CheckCircle2 size={15} /> : <XCircle size={15} />)}
+                          {record && (record.status ? <CheckCircle2 size={15} className={isHalfDay ? "text-amber-700" : undefined} /> : <XCircle size={15} />)}
                         </div>
                         {record ? (
                           <div className="mt-3 space-y-1">
-                            <span className={`inline-flex rounded-md px-1.5 py-0.5 text-[9px] font-bold sm:text-[10px] ${record.status ? 'bg-success/15' : 'bg-danger/15'}`}>
-                              {record.status ? 'Present' : 'Absent'}
+                            <span
+                              className={`inline-flex rounded-md px-1.5 py-0.5 text-[9px] font-bold sm:text-[10px] ${
+                                isHalfDay
+                                  ? 'text-amber-950 border border-amber-400/50'
+                                  : record.status
+                                  ? 'bg-success/15'
+                                  : 'bg-danger/15'
+                              }`}
+                              style={
+                                isHalfDay
+                                  ? { background: "linear-gradient(90deg, rgba(16, 185, 129, 0.3) 50%, rgba(245, 158, 11, 0.35) 50%)" }
+                                  : undefined
+                              }
+                            >
+                              {isHalfDay ? 'Half Day (0.5)' : record.status ? 'Present' : 'Absent'}
                             </span>
-                            {record.is_half_day && <span className="block text-[9px] font-medium text-amber-700">Half day</span>}
                             {record.is_night_stay && <span className="block text-[9px] font-medium text-indigo-700">Night stay</span>}
                           </div>
                         ) : isCurrentMonth && isWeekend ? (
@@ -1232,7 +1258,7 @@ function StudentDashboardContent() {
                     );
                   })}
                 </div>
-                <p className="mt-4 text-xs text-text-muted">Use the arrows to view another month. Green days are present; red days are absent.</p>
+                <p className="mt-4 text-xs text-text-muted">Use the arrows to view another month. Green = Full Day (1.0), Half Green/Amber = Half Day (0.5, 2 Half Days = 1 Full Day), Red = Absent.</p>
               </div>
             )}
           </div>

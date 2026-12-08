@@ -1,8 +1,9 @@
 import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
-import { MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
-import { validateEmail, validateName, validatePhone } from "@/lib/validation";
+import { DEFAULT_MENTOR_PASSWORD, MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
+import { sendMentorWelcomeEmail } from "@/lib/server/email";
+import { validateEmail, validateMentorEmail, validateName, validatePhone } from "@/lib/validation";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -28,7 +29,11 @@ export async function PUT(request: Request, { params }: Params) {
     let nextEmail = existing.email;
     let emailChanged = false;
     if (body.email !== undefined) {
-      const emailCheck = validateEmail(str(body.email));
+      const candidate = str(body.email)?.trim().toLowerCase() ?? "";
+      const emailCheck =
+        candidate === existing.email.toLowerCase()
+          ? validateEmail(candidate)
+          : validateMentorEmail(candidate);
       if (!emailCheck.valid) throw new HttpError(400, emailCheck.error);
       nextEmail = emailCheck.value;
       emailChanged = nextEmail !== existing.email;
@@ -51,10 +56,17 @@ export async function PUT(request: Request, { params }: Params) {
       include: MENTOR_STUDENTS_INCLUDE,
     });
 
-    // Keep the login email in step with the mentor profile.
+    // Keep the login email in step with the mentor profile and deliver credentials if updated.
     if (emailChanged && existing.userId) {
       await prisma.user.update({ where: { id: existing.userId }, data: { email: nextEmail } }).catch((error) => {
         console.warn("Could not update mentor login email:", error);
+      });
+      void sendMentorWelcomeEmail({
+        toEmail: nextEmail,
+        mentorName: nextName,
+        initialPassword: DEFAULT_MENTOR_PASSWORD,
+      }).catch((err) => {
+        console.warn("Mentor email updated, but welcome email failed:", err);
       });
     }
 
