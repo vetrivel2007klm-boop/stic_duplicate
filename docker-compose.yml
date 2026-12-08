@@ -1,0 +1,165 @@
+services:
+  studb:
+    build:
+      context: ./infra/db
+      dockerfile: Dockerfile
+    image: stic-postgres-db:latest
+    container_name: stic-postgres-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: studb
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d studb"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - stic_postgres_data:/var/lib/postgresql/data
+
+  # Visual database browser container (Prisma Studio) based on the project Dockerfile
+  db-view:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: studio
+    image: stic-db-view:latest
+    container_name: stic-db-view
+    restart: unless-stopped
+    ports:
+      - "${STUDIO_PORT:-5555}:5555"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@studb:5432/studb
+    depends_on:
+      studb:
+        condition: service_healthy
+
+  # Local stand-in for Cloudflare R2 (both speak the S3 API).
+  minio:
+    image: minio/minio:latest
+    container_name: minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      # Host ports are overridable (e.g. in a root .env) when the defaults are taken.
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Creates the bucket. It stays private: the app hands out short-lived signed URLs.
+  createbuckets:
+    image: minio/mc:latest
+    container_name: minio-createbuckets
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 minioadmin minioadmin;
+      mc mb -p local/student-management;
+      mc anonymous set none local/student-management;
+      exit 0;
+      "
+
+  # Applies Prisma migrations (baselines databases created by the old Flyway setup).
+  migrate:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: migrator
+    image: stic-app-migrator:v5
+    container_name: stic-migrate
+    depends_on:
+      studb:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@studb:5432/studb
+
+  app:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: runner
+      args:
+        # "mock" swaps the real Bluetooth printer for an on-screen fake (no hardware needed).
+        NEXT_PUBLIC_PRINTER_MODE: ${PRINTER_MODE:-serial}
+    image: stic-app:v5
+    container_name: stic-app
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      createbuckets:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@studb:5432/studb
+      # Local-only default; always set a long random JWT_SECRET for real deployments.
+      JWT_SECRET: ${JWT_SECRET:-stic_local_docker_jwt_secret}
+      STORAGE_ENDPOINT: http://minio:9000
+      # Signed URLs are opened by the browser on the host, not inside Docker.
+      STORAGE_PUBLIC_ENDPOINT: http://localhost:${MINIO_PORT:-9000}
+      STORAGE_REGION: us-east-1
+      STORAGE_BUCKET: student-management
+      STORAGE_ACCESS_KEY_ID: minioadmin
+      STORAGE_SECRET_ACCESS_KEY: minioadmin
+      STORAGE_FORCE_PATH_STYLE: "true"
+    ports:
+      - "${APP_PORT:-3000}:3000"
+
+  # HTTPS in front of the app for LAN devices (the token counter's printer needs a secure context).
+  # Opt-in: `docker compose --profile https up -d`. Needs host ports 80/443 free (override below).
+  caddy:
+    image: caddy:2-alpine
+    container_name: stic-caddy
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      STIC_HOSTNAME: ${STIC_HOSTNAME:-stic.local}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # Nightly gzipped pg_dump of studb into the `backups` volume (restore: infra/backup/restore.sh).
+  backup:
+    image: postgres:16
+    container_name: stic-backup
+    restart: unless-stopped
+    depends_on:
+      studb:
+        condition: service_healthy
+    environment:
+      PGHOST: studb
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: studb
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - ./infra/backup:/scripts:ro
+      - backups:/backups
+    entrypoint: ["/bin/sh", "/scripts/backup_loop.sh"]
+
+volumes:
+  stic_postgres_data:
+  minio_data:
+  backups:
+  caddy_data:
+  caddy_config:

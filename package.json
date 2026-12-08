@@ -1,0 +1,16 @@
+{
+  "name": "stic-student-management",
+  "private": true,
+  "scripts": {
+    "dev": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "start": "npm run start --prefix frontend",
+    "lint": "npm run lint --prefix frontend",
+    "db:migrate": "npm run db:migrate --prefix frontend",
+    "db:deploy": "npm run db:deploy --prefix frontend",
+    "db:seed": "npm run db:seed --prefix frontend",
+    "test:api": "node frontend/test_e2e_api.js",
+    "test:routes": "node frontend/test_routes.js",
+    "test:tokens": "node frontend/test_tokens_api.js"
+  }
+}

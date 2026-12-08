@@ -1,0 +1,94 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Printer Bluetooth Discovery</title>
+<style>
+  body { font-family: -apple-system, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+  button { font-size: 1rem; padding: 0.6rem 1.2rem; cursor: pointer; }
+  pre { background: #f4f4f4; padding: 1rem; border-radius: 6px; white-space: pre-wrap; word-break: break-all; }
+  .service { font-weight: bold; margin-top: 1rem; }
+  .char { margin-left: 1.5rem; }
+  .err { color: #b00020; }
+</style>
+</head>
+<body>
+  <h1>Printer Bluetooth Discovery</h1>
+  <p>
+    This page has NO connection to the food-token app — it's a standalone tool to find out
+    whether your printer is BLE (works with Web Bluetooth) and what its real service/characteristic
+    UUIDs are, so those can be plugged into <code>printerProfiles.ts</code>.
+  </p>
+  <p>Click the button, then pick your printer from the Chrome device picker that pops up.</p>
+  <button id="scan">Scan for printer</button>
+  <div id="output"></div>
+
+<script>
+// A broad set of candidate service UUIDs — Web Bluetooth only lets a page see
+// services it declared up front (privacy restriction), so we can't enumerate
+// truly "everything." This list covers the common serial/UART-style services
+// cheap BLE thermal/label printers actually use in practice.
+const CANDIDATE_SERVICES = [
+  '6e400001-b5a3-f393-e0a9-e50e24dcca9e', // Nordic UART Service (very common)
+  '0000ffe0-0000-1000-8000-00805f9b34fb', // HM-10/CC254x style UART
+  '0000ff00-0000-1000-8000-00805f9b34fb', // generic vendor "FF00" printer family
+  '000018f0-0000-1000-8000-00805f9b34fb', // common cheap BLE "cat printer" style thermal printers
+  '0000180a-0000-1000-8000-00805f9b34fb', // Device Information (standard)
+  '0000180f-0000-1000-8000-00805f9b34fb', // Battery Service (standard)
+  '00001800-0000-1000-8000-00805f9b34fb', // Generic Access (standard)
+  '00001801-0000-1000-8000-00805f9b34fb', // Generic Attribute (standard)
+];
+
+function propsToString(p) {
+  const flags = [];
+  if (p.read) flags.push('read');
+  if (p.write) flags.push('write');
+  if (p.writeWithoutResponse) flags.push('writeWithoutResponse');
+  if (p.notify) flags.push('notify');
+  if (p.indicate) flags.push('indicate');
+  return flags.join(', ') || '(none)';
+}
+
+document.getElementById('scan').addEventListener('click', async () => {
+  const out = document.getElementById('output');
+  out.innerHTML = '';
+  if (!navigator.bluetooth) {
+    out.innerHTML = '<p class="err">navigator.bluetooth is not available. Use Chrome or Edge, over http://localhost or https.</p>';
+    return;
+  }
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: CANDIDATE_SERVICES,
+    });
+    out.innerHTML = `<h2>${device.name || '(unnamed device)'}</h2><p>id: ${device.id}</p><p>Connecting...</p>`;
+
+    const server = await device.gatt.connect();
+    const services = await server.getPrimaryServices();
+
+    if (services.length === 0) {
+      out.innerHTML += '<p class="err">Connected, but no services from the candidate list were found on this device. ' +
+        'It may use a service UUID not in our guess list — see the fallback instructions below the button.</p>';
+      return;
+    }
+
+    let html = '<h3>GATT services found:</h3>';
+    for (const service of services) {
+      html += `<div class="service">Service: ${service.uuid}</div>`;
+      const chars = await service.getCharacteristics();
+      for (const c of chars) {
+        html += `<div class="char">Characteristic: ${c.uuid} — properties: ${propsToString(c.properties)}</div>`;
+      }
+    }
+    html += '<p><strong>Copy this whole block and send it back.</strong> The characteristic with write / writeWithoutResponse is almost certainly the one to print to.</p>';
+    out.innerHTML += html;
+  } catch (err) {
+    out.innerHTML += `<p class="err">${err.name}: ${err.message}</p>`;
+    if (String(err).includes('User cancelled') || String(err).includes('No devices found')) {
+      out.innerHTML += '<p>If the printer never showed up in the picker at all, it likely isn\'t BLE — see the fallback instructions below.</p>';
+    }
+  }
+});
+</script>
+</body>
+</html>

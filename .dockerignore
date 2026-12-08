@@ -1,0 +1,13 @@
+# The application image is built from the ./frontend context (see
+# docker-compose.yml); this root ignore file is a safety net for any build that
+# uses the repository root as its context.
+**/node_modules
+**/.next
+**/out
+**/build
+**/.env
+**/.env.*
+!**/.env.example
+**/*.log
+.git
+.gitignore

@@ -1,0 +1,64 @@
+import { prisma } from "@/lib/server/db";
+import { requireUser } from "@/lib/server/auth";
+import { HttpError, handle, presentId, readJson, str } from "@/lib/server/http";
+import { dateOnly } from "@/lib/server/format";
+import type { InternshipStatus } from "@prisma/client";
+import { INTERNSHIP_LIST_INCLUDE, evaluateInternshipsAttendance, formatInternship } from "@/lib/server/internships";
+
+export async function GET(request: Request) {
+  return handle("Failed to fetch internships", async () => {
+    await requireUser(request, ["ADMIN", "MENTOR"]);
+    const internships = await prisma.internship.findMany({
+      include: INTERNSHIP_LIST_INCLUDE,
+      orderBy: { createdAt: "desc" },
+    });
+    const checksByInternship = await evaluateInternshipsAttendance(internships);
+    return Response.json(
+      await Promise.all(internships.map((i) => formatInternship(i, checksByInternship.get(i.id))))
+    );
+  });
+}
+
+export async function POST(request: Request) {
+  return handle("Failed to create internship", async () => {
+    await requireUser(request, ["ADMIN"]);
+    const body = await readJson(request);
+    const userId = str(body.stu_id) || str(body.student);
+    if (!userId) throw new HttpError(400, "Student ID required");
+
+    // New internships start pending unless the caller explicitly asks for another state.
+    let status: InternshipStatus = "VPENDING";
+    if (body.status === "ONGOING" || body.state === "assigned") status = "ONGOING";
+    if (body.status === "COMPELETED" || body.state === "Nil") status = "COMPELETED";
+    const startDate = str(body.start_date);
+    const endDate = str(body.end_date);
+
+    const internship = await prisma.internship.create({
+      data: {
+        stuId: userId,
+        projectId: presentId(body.project_id) ?? null,
+        stipend: Boolean(body.stipend),
+        startDate: startDate ? new Date(startDate) : new Date(),
+        endDate: endDate ? new Date(endDate) : null,
+        status,
+      },
+    });
+
+    return Response.json(
+      {
+        id: internship.id,
+        stu_id: internship.stuId,
+        project_id: internship.projectId,
+        stipend: internship.stipend,
+        start_date: dateOnly(internship.startDate) ?? undefined,
+        end_date: dateOnly(internship.endDate) ?? undefined,
+        status: internship.status,
+        ofr_ltr_url: null,
+        od_ltr_url: null,
+        comp_cert_url: null,
+        project_document_url: null,
+      },
+      { status: 201 }
+    );
+  });
+}

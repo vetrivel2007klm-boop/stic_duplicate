@@ -1,0 +1,653 @@
+import 'server-only';
+import { prisma } from '../db';
+import { currentStaffId } from './context';
+import { appCache } from './cache';
+import { getMealSession, getDuplicateTokenMessage, getTokenEffectiveSession, getTodayISTDateString, formatISTTime, formatISTDateDMY, getPreviousISTDateString } from '@/lib/tokens/timeUtils';
+import { normalizeDepartmentName, formatDepartmentShort } from '@/lib/tokens/departmentUtils';
+import { printTokenSlip, getAutoPrintSessions, type SlipData } from './thermalPrinter';
+
+export interface IssueTokenResult {
+  success: boolean;
+  /** Set when the token was sent to the thermal printer automatically. */
+  printed?: boolean;
+  printError?: string;
+  message: string;
+  notFound?: boolean;
+  isEligible?: boolean;
+  isDuplicate?: boolean;
+  existingToken?: {
+    id: string;
+    tokenNumber: string;
+    time: string;
+    date: string;
+    session?: string;
+  };
+  student?: {
+    id: string;
+    name: string;
+    department: string;
+    year: number;
+    status: string;
+    category?: 'Student' | 'Intern';
+    startupName?: string;
+    phone?: string;
+  };
+  token?: {
+    id: string;
+    tokenNumber: string;
+    studentId: string;
+    studentName: string;
+    date: string;
+    time: string;
+    session: string;
+    status: string;
+    category?: 'Student' | 'Intern';
+    startupName?: string;
+  };
+}
+
+export interface VerificationResult {
+  found: boolean;
+  student?: {
+    id: string;
+    name: string;
+    department: string;
+    year: number;
+    status: string;
+    category?: 'Student' | 'Intern';
+    startupName?: string;
+    phone?: string;
+  };
+  isEligible: boolean;
+  isDuplicate: boolean;
+  existingToken?: {
+    id: string;
+    tokenNumber: string;
+    time: string;
+    date: string;
+    session?: string;
+  };
+  message: string;
+}
+
+
+/**
+ * Tokens are issued only from a finalized (locked) list, so nobody is served from a list that is
+ * still being edited. Returns the refusal message, or null when the list is locked.
+ */
+async function unlockedListMessage(db: any, listDate: string): Promise<string | null> {
+  const list = await db.dailyFoodList.findUnique({ where: { date: listDate }, select: { status: true } });
+  if (list?.status === 'Finalized') return null;
+  return `The ${formatISTDateDMY(listDate)} food list is not finalized yet. Tokens are issued only after staff finalize (lock) the list.`;
+}
+
+/**
+ * Flexible student lookup: handles Roll No, INT-xxxx, 4-6 digit phone suffix, 10-digit phone, or name.
+ */
+async function resolveStudent(dbOrTx: any, idInput: string) {
+  const query = (idInput || '').trim();
+  if (!query) return null;
+  const upper = query.toUpperCase();
+  const digits = query.replace(/\D/g, '');
+
+  // 1. Exact ID
+  let student = await dbOrTx.foodMember.findUnique({
+    where: { id: upper },
+  });
+
+  // 2. Prefixed INT- ID if input was "INT 3210" or "INT3210"
+  if (!student && upper.startsWith('INT')) {
+    const cleanInt = 'INT-' + upper.replace(/^INT[-_\s]*/, '');
+    student = await dbOrTx.foodMember.findUnique({
+      where: { id: cleanInt },
+    });
+  }
+
+  // 3. 4-6 digits: Intern ID suffix or phone suffix
+  if (!student && digits.length >= 4 && digits.length <= 6) {
+    student = await dbOrTx.foodMember.findFirst({
+      where: {
+        OR: [
+          { id: `INT-${digits}` },
+          { id: { contains: digits } },
+          { phone: { endsWith: digits } },
+        ],
+      },
+    });
+  }
+
+  // 4. 10-digit phone
+  if (!student && digits.length >= 10) {
+    student = await dbOrTx.foodMember.findFirst({
+      where: {
+        phone: { contains: digits },
+      },
+    });
+  }
+
+  if (student && student.status === 'Deleted') {
+    return null;
+  }
+
+  return student;
+}
+
+export async function verifyStudentScan(
+  studentIdInput: string,
+  targetDate?: string,
+  sessionOverride?: 'BREAKFAST' | 'LUNCH' | 'DINNER'
+): Promise<VerificationResult> {
+  const inputQuery = (studentIdInput || '').trim();
+  const date = targetDate || getTodayISTDateString();
+
+  if (!inputQuery) {
+    return {
+      found: false,
+      isEligible: false,
+      isDuplicate: false,
+      message: 'Student / Intern ID cannot be empty.',
+    };
+  }
+
+  try {
+    const student = await resolveStudent(prisma, inputQuery);
+
+    if (!student) {
+      return {
+        found: false,
+        isEligible: false,
+        isDuplicate: false,
+        message: `ID "${inputQuery}" not found in institutional registry.`,
+      };
+    }
+
+    const isIntern = student.category === 'Intern' || student.id.startsWith('INT-') || student.courseType === 'Intern';
+    const category: 'Student' | 'Intern' = isIntern ? 'Intern' : 'Student';
+    const startupName = isIntern ? (student.startupName || student.department) : undefined;
+
+    const currentSession = sessionOverride || getMealSession();
+    const yesterdayStr = getPreviousISTDateString(date);
+
+    const isMorningOrAfternoon = currentSession === 'BREAKFAST' || currentSession === 'LUNCH';
+    const listToRefer = isMorningOrAfternoon ? yesterdayStr : date;
+
+    const eligibility = await prisma.dailyFoodEligibility.findUnique({
+      where: {
+        date_studentId: {
+          date: listToRefer,
+          studentId: student.id,
+        },
+      },
+    });
+
+
+    const studentInfo = {
+      id: student.id,
+      name: student.name,
+      department: student.department,
+      year: student.year,
+      status: student.status,
+      category,
+      startupName,
+      phone: student.phone || undefined,
+    };
+
+    if (!eligibility) {
+      if (isMorningOrAfternoon) {
+        const registeredTonight = await prisma.dailyFoodEligibility.findUnique({
+          where: {
+            date_studentId: {
+              date,
+              studentId: student.id,
+            },
+          },
+        });
+
+        if (registeredTonight) {
+          return {
+            found: true,
+            student: studentInfo,
+            isEligible: false,
+            isDuplicate: false,
+            message: `${category} "${student.name}" (${student.id}) is approved on the ${formatISTDateDMY(date)} list (first meal is Dinner tonight at 07:30 PM). They are NOT on the ${formatISTDateDMY(yesterdayStr)} list for today's ${currentSession}.`,
+          };
+        }
+      }
+
+      const notEligibleMsg = currentSession === 'DINNER'
+        ? `${category} "${student.name}" (${student.id}) is NOT on the approved Dinner list for ${formatISTDateDMY(date)}.`
+        : `${category} "${student.name}" (${student.id}) is NOT on the ${formatISTDateDMY(yesterdayStr)} Night-Stay list for today's ${currentSession}.`;
+
+      return {
+        found: true,
+        student: studentInfo,
+        isEligible: false,
+        isDuplicate: false,
+        message: notEligibleMsg,
+      };
+    }
+
+    const lockedMessage = await unlockedListMessage(prisma, listToRefer);
+    if (lockedMessage) {
+      return {
+        found: true,
+        student: studentInfo,
+        isEligible: false,
+        isDuplicate: false,
+        message: lockedMessage,
+      };
+    }
+
+    const studentTokensToday = await prisma.foodToken.findMany({
+      where: {
+        date,
+        studentId: student.id,
+      },
+      orderBy: { issuedAt: 'desc' },
+    });
+
+    const existingToken = (studentTokensToday || []).find(
+      (t: any) =>
+        (t.session || '').toUpperCase() === currentSession.toUpperCase() ||
+        getTokenEffectiveSession(t) === currentSession
+    );
+
+    if (existingToken) {
+      const timeStr = formatISTTime(existingToken.issuedAt);
+
+      let isRegisteredTonight = false;
+      if (currentSession === 'LUNCH') {
+        const tonightCheck = await prisma.dailyFoodEligibility.findUnique({
+          where: {
+            date_studentId: {
+              date,
+              studentId: student.id,
+            },
+          },
+        });
+        isRegisteredTonight = Boolean(tonightCheck);
+      }
+
+      const smartMessage = getDuplicateTokenMessage(currentSession, timeStr, student.name, { isRegisteredTonight });
+
+      return {
+        found: true,
+        student: studentInfo,
+        isEligible: true,
+        isDuplicate: true,
+        existingToken: {
+          id: existingToken.id,
+          tokenNumber: existingToken.tokenNumber,
+          time: timeStr,
+          date: existingToken.date,
+          session: currentSession,
+        },
+        message: smartMessage,
+      };
+    }
+
+    return {
+      found: true,
+      student: studentInfo,
+      isEligible: true,
+      isDuplicate: false,
+      message: `${category} "${student.name}" is eligible for ${currentSession} token.`,
+    };
+  } catch (error) {
+    console.error('Error verifying scan:', error);
+    return {
+      found: false,
+      isEligible: false,
+      isDuplicate: false,
+      message: 'System error during verification.',
+    };
+  }
+}
+
+async function issueFoodTokenCore(
+  studentIdInput: string,
+  staffUserIdInput?: string,
+  targetDate?: string,
+  sessionOverride?: 'BREAKFAST' | 'LUNCH' | 'DINNER'
+): Promise<IssueTokenResult> {
+  const inputQuery = (studentIdInput || '').trim();
+  const todayStr = targetDate || getTodayISTDateString();
+
+  if (!inputQuery) {
+    return { success: false, notFound: true, message: 'Student / Intern ID cannot be empty.' };
+  }
+
+  try {
+    const validStaffId = await currentStaffId();
+
+    return await prisma.$transaction(async (tx: any) => {
+      const student = await resolveStudent(tx, inputQuery);
+      if (!student) {
+        return { success: false, notFound: true, message: `ID "${inputQuery}" not found in institutional registry.` };
+      }
+
+      const isIntern = student.category === 'Intern' || student.id.startsWith('INT-') || student.courseType === 'Intern';
+      const category: 'Student' | 'Intern' = isIntern ? 'Intern' : 'Student';
+      const startupName = isIntern ? (student.startupName || student.department) : undefined;
+
+      const studentInfo = {
+        id: student.id,
+        name: student.name,
+        department: student.department,
+        year: student.year,
+        status: student.status,
+        category,
+        startupName,
+        phone: student.phone || undefined,
+      };
+
+      const session = sessionOverride || getMealSession();
+      const yesterdayStr = getPreviousISTDateString(todayStr);
+
+      const isMorningOrAfternoon = session === 'BREAKFAST' || session === 'LUNCH';
+      const listToRefer = isMorningOrAfternoon ? yesterdayStr : todayStr;
+
+      const eligibility = await tx.dailyFoodEligibility.findUnique({
+        where: {
+          date_studentId: {
+            date: listToRefer,
+            studentId: student.id,
+          },
+        },
+      });
+
+      const isNightStayCycle = isMorningOrAfternoon && Boolean(eligibility);
+
+      if (!eligibility) {
+        if (isMorningOrAfternoon) {
+          const registeredTonight = await tx.dailyFoodEligibility.findUnique({
+            where: {
+              date_studentId: {
+                date: todayStr,
+                studentId: student.id,
+              },
+            },
+          });
+
+          if (registeredTonight) {
+            return {
+              success: false,
+              isEligible: false,
+              student: studentInfo,
+              message: `${category} "${student.name}" (${student.id}) is approved on the ${formatISTDateDMY(todayStr)} list (first meal is Dinner tonight at 07:30 PM). They are NOT on the ${formatISTDateDMY(yesterdayStr)} list for today's ${session}.`,
+            };
+          }
+        }
+
+        const notApprovedMsg = session === 'DINNER'
+          ? `${category} "${student.name}" (${student.id}) is NOT approved for tonight's food list (${formatISTDateDMY(todayStr)}).`
+          : `${category} "${student.name}" (${student.id}) is NOT approved on the ${formatISTDateDMY(yesterdayStr)} Night-Stay list for today's ${session}.`;
+
+        return {
+          success: false,
+          isEligible: false,
+          student: studentInfo,
+          message: notApprovedMsg,
+        };
+      }
+
+      const lockedMessage = await unlockedListMessage(tx, listToRefer);
+      if (lockedMessage) {
+        return {
+          success: false,
+          isEligible: false,
+          student: studentInfo,
+          message: lockedMessage,
+        };
+      }
+
+      const studentTokensToday = await tx.foodToken.findMany({
+        where: {
+          date: todayStr,
+          studentId: student.id,
+        },
+        orderBy: { issuedAt: 'desc' },
+      });
+
+      const existingToken = (studentTokensToday || []).find(
+        (t: any) =>
+          (t.session || '').toUpperCase() === session.toUpperCase() ||
+          getTokenEffectiveSession(t) === session
+      );
+
+
+      if (existingToken) {
+        const timeStr = formatISTTime(existingToken.issuedAt);
+
+        let isRegisteredTonight = false;
+        if (session === 'LUNCH') {
+          const tonightCheck = await prisma.dailyFoodEligibility.findUnique({
+            where: {
+              date_studentId: {
+                date: todayStr,
+                studentId: student.id,
+              },
+            },
+          });
+          isRegisteredTonight = Boolean(tonightCheck);
+        }
+
+        const smartMessage = getDuplicateTokenMessage(session, timeStr, student.name, { isRegisteredTonight });
+
+        return {
+          success: false,
+          isDuplicate: true,
+          existingToken: {
+            id: existingToken.id,
+            tokenNumber: existingToken.tokenNumber,
+            time: timeStr,
+            date: existingToken.date,
+            session,
+          },
+          student: studentInfo,
+          message: smartMessage,
+        };
+      }
+
+      const dateTag = todayStr.replace(/-/g, '').slice(2);
+      const existingTodayTokens = await tx.foodToken.findMany({
+        where: {
+          date: todayStr,
+          tokenNumber: { startsWith: `INC-${dateTag}-` },
+        },
+        select: { tokenNumber: true },
+      });
+
+      let maxSeq = 0;
+      for (const t of (existingTodayTokens || [])) {
+        const parts = (t.tokenNumber || '').split('-');
+        const num = parseInt(parts[parts.length - 1], 10);
+        if (!isNaN(num) && num > maxSeq) {
+          maxSeq = num;
+        }
+      }
+
+      let nextSeqNum = Math.max(maxSeq + 1, 1);
+      let tokenNumber = `INC-${dateTag}-${String(nextSeqNum).padStart(3, '0')}`;
+
+      while (await tx.foodToken.findUnique({ where: { tokenNumber } })) {
+        nextSeqNum++;
+        tokenNumber = `INC-${dateTag}-${String(nextSeqNum).padStart(3, '0')}`;
+      }
+
+      try {
+        const token = await tx.foodToken.create({
+          data: {
+            tokenNumber,
+            date: todayStr,
+            studentId: student.id,
+            session,
+            status: 'Generated',
+            issuedById: validStaffId,
+          },
+        });
+
+        appCache.invalidateTags(['dashboard', 'foodtokens', 'foodlist']);
+
+        const timeFormatted = formatISTTime(token.issuedAt);
+
+        return {
+          success: true,
+          message: isNightStayCycle
+            ? `Token ${token.tokenNumber} generated successfully for ${student.name} (${session} - Overnight Stay Cycle).`
+            : `Token ${token.tokenNumber} generated successfully for ${student.name} (${session}).`,
+          student: studentInfo,
+          token: {
+            id: token.id,
+            tokenNumber: token.tokenNumber,
+            studentId: student.id,
+            studentName: student.name,
+            date: todayStr,
+            time: timeFormatted,
+            session,
+            status: token.status,
+            category,
+            startupName,
+          },
+        };
+      } catch (createErr: any) {
+        if (createErr.code === 'P2002') {
+          return {
+            success: false,
+            isDuplicate: true,
+            message: `Token already generated for ${student.name} for today's ${session} session.`,
+          };
+        }
+        throw createErr;
+      }
+    });
+  } catch (error) {
+    console.error('Error generating token:', error);
+    return { success: false, message: 'Server error occurred while issuing token.' };
+  }
+}
+
+export async function getFoodTokens(date?: string) {
+  const cacheKey = date ? `tokens_${date}` : 'tokens_all';
+  return appCache.get(cacheKey, 60, async () => {
+    try {
+      const where = date ? { date } : undefined;
+      const tokens = await prisma.foodToken.findMany({
+        where,
+        include: { student: true },
+        orderBy: { issuedAt: 'desc' },
+      });
+
+      return tokens.map((t: any) => {
+        const issuedDate = t.issuedAt instanceof Date ? t.issuedAt : new Date();
+        const session = getTokenEffectiveSession(t);
+        const isIntern = t.student?.category === 'Intern' || t.student?.id?.startsWith('INT-') || t.student?.courseType === 'Intern';
+        const category = isIntern ? 'Intern' : 'Student';
+        const startupName = isIntern ? (t.student?.startupName || t.student?.department) : undefined;
+
+        return {
+          id: t.id,
+          tokenNumber: t.tokenNumber,
+          studentId: t.studentId,
+          studentName: t.student?.name || t.studentId,
+          department: isIntern ? (startupName || 'Startup') : normalizeDepartmentName(t.student?.department),
+          year: isIntern ? 'Intern' : (t.student?.year ? `Year ${t.student.year}` : '—'),
+          category,
+          startupName,
+          date: t.date,
+          time: formatISTTime(issuedDate),
+          session,
+          status: t.status,
+          generatedBy: t.issuedById || 'Staff',
+        };
+      });
+    } catch (error) {
+      console.error('Error fetching food tokens:', error);
+      return [];
+    }
+  }, ['foodtokens']);
+}
+
+export async function resetTestTokens(targetDate?: string, studentIdInput?: string): Promise<{ success: boolean; count: number; message: string }> {
+  try {
+    const whereClause: any = {};
+    if (targetDate) whereClause.date = targetDate;
+    if (studentIdInput) whereClause.studentId = studentIdInput.trim().toUpperCase();
+
+    const deleteRes = await prisma.foodToken.deleteMany({
+      where: whereClause,
+    });
+
+    appCache.invalidateTags(['dashboard', 'foodtokens', 'foodlist']);
+
+    return {
+      success: true,
+      count: deleteRes.count,
+      message: `Deleted ${deleteRes.count} token(s).`,
+    };
+  } catch (error) {
+    console.error('Error resetting test tokens:', error);
+    return { success: false, count: 0, message: 'Failed to reset test tokens.' };
+  }
+}
+
+
+function slipFromToken(t: NonNullable<IssueTokenResult['token']>, department?: string): SlipData {
+  return {
+    tokenNumber: t.tokenNumber,
+    studentId: t.studentId,
+    studentName: t.studentName,
+    department: department ? formatDepartmentShort(department) : undefined,
+    category: t.category,
+    startupName: t.startupName,
+    session: t.session,
+    dateText: formatISTDateDMY(t.date),
+    timeText: t.time,
+  };
+}
+
+/**
+ * Issues a meal token and, for the sessions listed in AUTO_PRINT_SESSIONS
+ * (default Breakfast + Lunch), prints it on the thermal printer attached to this server.
+ * A print failure never cancels the token; it is reported in `printError`.
+ */
+export async function issueFoodToken(
+  studentIdInput: string,
+  staffUserIdInput?: string,
+  targetDate?: string,
+  sessionOverride?: 'BREAKFAST' | 'LUNCH' | 'DINNER',
+  options?: { skipServerPrint?: boolean }
+): Promise<IssueTokenResult> {
+  const result = await issueFoodTokenCore(studentIdInput, staffUserIdInput, targetDate, sessionOverride);
+
+  // skipServerPrint: the browser prints this token itself (Bluetooth label printer), so the server must not.
+  if (!options?.skipServerPrint && result.success && result.token && getAutoPrintSessions().includes(result.token.session.toUpperCase())) {
+    const res = await printTokenSlip(slipFromToken(result.token, result.student?.department));
+    result.printed = res.success;
+    if (!res.success) {
+      result.printError = res.message;
+      console.error('Auto-print failed:', res.message);
+    }
+  }
+  return result;
+}
+
+/** Manual (re)print of an already-issued token. */
+export async function printTokenReceipt(token: {
+  tokenNumber: string;
+  studentId: string;
+  studentName: string;
+  department?: string;
+  category?: 'Student' | 'Intern';
+  startupName?: string;
+  session: string;
+  date: string;
+  time: string;
+}): Promise<{ success: boolean; message: string }> {
+  return printTokenSlip(slipFromToken({ ...token, id: '', status: '' }, token.department));
+}
+
+/** Meal sessions whose tokens are issued and printed automatically on scan. */
+export async function getAutoPrintSessionList(): Promise<string[]> {
+  return getAutoPrintSessions();
+}

@@ -1,0 +1,14 @@
+# HTTPS for the LAN. The token counter prints over Web Serial, which browsers only allow in a
+# "secure context" (HTTPS or localhost), so a counter laptop reaching this app over plain
+# http://<lan-ip> cannot connect to the printer. `tls internal` makes Caddy issue certificates from
+# its own local CA; trust that CA once on the counter laptop (see docs/FOOD_TOKENS.md).
+#
+# Point LAN DNS (or the laptop's hosts file) at this machine for STIC_HOSTNAME (default stic.local).
+{
+	auto_https disable_redirects
+}
+
+{$STIC_HOSTNAME:stic.local} {
+	tls internal
+	reverse_proxy app:3000
+}

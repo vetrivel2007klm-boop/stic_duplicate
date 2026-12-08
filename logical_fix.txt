@@ -1,0 +1,31 @@
+Project name : Intern Management
+
+roles : admin , student , mentor
+
+admin features :
+ in tabs :
+ projects :
+  - listing of projects
+  - crud on projects 
+  - project status managing
+ mentors :
+  - crud on mentor details .
+  - pwd_reset feature
+ students :
+  - crud on students details .
+  - listing student details including status .
+  - pwd_reset feature
+  - on taping on student tile (details like past interships with preview button for compeletion_Cert , od_letter , offer_letter)
+ internships :
+  - crud on internships
+  - on creating editing offer_letter and saving
+  - setting COMPELETED status editing and saving compeletion_Cert 
+ attendance :
+  - same features like now
+
+ make tab order wise (attendance,mentors,students,projects,internships)
+
+student :
+ - listing of past internships
+ - showcase of current internships with upload options for od_letter,signed offer_letter upload.
+ - they can able to download docs they provided for past internship of the internship tiles on list 

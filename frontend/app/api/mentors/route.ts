@@ -1,0 +1,54 @@
+import bcrypt from "bcryptjs";
+import { prisma } from "@/lib/server/db";
+import { requireUser } from "@/lib/server/auth";
+import { HttpError, handle, readJson, str } from "@/lib/server/http";
+import { DEFAULT_MENTOR_PASSWORD, MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
+import { validateEmail, validateName, validatePhone } from "@/lib/validation";
+
+export async function GET(request: Request) {
+  return handle("Failed to fetch mentors", async () => {
+    await requireUser(request, ["ADMIN", "MENTOR"]);
+    const mentors = await prisma.mentor.findMany({
+      include: MENTOR_STUDENTS_INCLUDE,
+      orderBy: { name: "asc" },
+    });
+    return Response.json(await Promise.all(mentors.map(formatMentor)));
+  });
+}
+
+export async function POST(request: Request) {
+  return handle("Failed to create mentor", async () => {
+    await requireUser(request, ["ADMIN"]);
+    const body = await readJson(request);
+    const nameCheck = validateName(str(body.name), "Mentor name");
+    if (!nameCheck.valid) throw new HttpError(400, nameCheck.error);
+    const emailCheck = validateEmail(str(body.email));
+    if (!emailCheck.valid) throw new HttpError(400, emailCheck.error);
+    const phoneCheck = validatePhone(str(body.phone), { required: false });
+    if (!phoneCheck.valid) throw new HttpError(400, phoneCheck.error);
+
+    const name = nameCheck.value;
+    const email = emailCheck.value;
+    const phone = phoneCheck.value;
+
+    const existingMentor = await prisma.mentor.findUnique({ where: { email } });
+    if (existingMentor) throw new HttpError(400, "A mentor with this email already exists");
+
+    // Reuse an existing login for this email, otherwise create one with the default password (requires first-login change).
+    const user =
+      (await prisma.user.findUnique({ where: { email } })) ??
+      (await prisma.user.create({
+        data: {
+          email,
+          passwordHash: await bcrypt.hash(DEFAULT_MENTOR_PASSWORD, 10),
+          role: "MENTOR",
+          isFirstLogin: true,
+        },
+      }));
+
+    const mentor = await prisma.mentor.create({
+      data: { userId: user.id, name, email, phone },
+    });
+    return Response.json(await formatMentor(mentor), { status: 201 });
+  });
+}
