@@ -28,6 +28,7 @@ export default function StudentAttendancePage({
   const { state, loadStudents } = useApp();
   const [attendance, setAttendance] = useState<AttendanceLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [backHref, setBackHref] = useState("/attendance");
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), 1);
@@ -52,9 +53,20 @@ export default function StudentAttendancePage({
   }, [studentId]);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("from") === "student") {
+      const page = Number.parseInt(params.get("page") || sessionStorage.getItem("students_current_page") || "1", 10);
+      const query = new URLSearchParams();
+      if (Number.isFinite(page) && page > 1) query.set("page", String(page));
+      if (params.get("edit") === "1") query.set("edit", "1");
+      const qs = query.toString();
+      setBackHref(qs ? `/students/${studentId}?${qs}` : `/students/${studentId}`);
+    } else {
+      setBackHref("/attendance");
+    }
     void loadStudents();
     void loadAttendance();
-  }, [loadStudents, loadAttendance]);
+  }, [loadStudents, loadAttendance, studentId]);
 
   useLiveSync(() => Promise.all([loadStudents(), loadAttendance()]));
 
@@ -173,7 +185,7 @@ export default function StudentAttendancePage({
       <div className="flex items-center justify-between mb-5 animate-fade-in">
         <div className="flex items-center gap-3">
           <Link
-            href="/attendance"
+            href={backHref}
             className="p-2 rounded-lg border border-border hover:bg-surface transition-all no-underline text-text-secondary"
           >
             <ArrowLeft size={16} />

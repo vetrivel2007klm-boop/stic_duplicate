@@ -76,7 +76,6 @@ export default function AttendancePage() {
   const [scanResults, setScanResults] = useState<ScanResult[]>([]);
   const [notFound, setNotFound] = useState<string[]>([]);
   const [notEligibleList, setNotEligibleList] = useState<string[]>([]);
-  const [alreadyMarkedList, setAlreadyMarkedList] = useState<string[]>([]);
   const [updatingHalfDayId, setUpdatingHalfDayId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -161,7 +160,6 @@ export default function AttendancePage() {
     setProcessing(true);
     setNotFound([]);
     setNotEligibleList([]);
-    setAlreadyMarkedList([]);
     try {
       const result = await api.batchScanAttendance(regnos, "checkin", selectedDate, scanHalfDay);
       setScanResults(result.results);
@@ -169,7 +167,6 @@ export default function AttendancePage() {
       const notEligible = result.not_eligible ?? [];
       const alreadyMarked = result.already_marked ?? [];
       setNotEligibleList(notEligible);
-      setAlreadyMarkedList(alreadyMarked);
       setScanInput("");
 
       if (result.marked === 0 && (result.not_found.length > 0 || notEligible.length > 0 || alreadyMarked.length > 0)) {
@@ -183,12 +180,12 @@ export default function AttendancePage() {
         });
       } else if (result.not_found.length > 0 || notEligible.length > 0 || alreadyMarked.length > 0) {
         const parts: string[] = [];
-        if (alreadyMarked.length > 0) parts.push(`${alreadyMarked.length} already noted`);
+        if (alreadyMarked.length > 0) parts.push(`Already noted for today: ${alreadyMarked.join(", ")}`);
         if (result.not_found.length > 0) parts.push(`${result.not_found.length} not found`);
         if (notEligible.length > 0) parts.push(`${notEligible.length} completed/expired`);
         setFeedbackMsg({
           type: "success",
-          text: `Checked in ${result.marked} student${result.marked !== 1 ? "s" : ""}. ${parts.join(", ")}.`,
+          text: `Checked in ${result.marked} student${result.marked !== 1 ? "s" : ""}. ${parts.join(" · ")}.`,
         });
       } else {
         setFeedbackMsg({
@@ -385,22 +382,6 @@ export default function AttendancePage() {
               <AlertCircle size={14} />
             )}
             {feedbackMsg.text}
-          </div>
-        )}
-
-        {/* Already marked today IDs */}
-        {alreadyMarkedList.length > 0 && (
-          <div className="mt-3 px-3 py-2 rounded-lg bg-warning-light text-warning text-[12px] font-medium flex items-start gap-2">
-            <AlertCircle size={14} className="mt-0.5 flex-shrink-0" />
-            <div>
-              <span className="font-bold">Already noted for today:</span>{" "}
-              {alreadyMarkedList.map((id, idx) => (
-                <span key={idx} className="font-mono">
-                  {id}
-                  {idx < alreadyMarkedList.length - 1 ? ", " : ""}
-                </span>
-              ))}
-            </div>
           </div>
         )}
 

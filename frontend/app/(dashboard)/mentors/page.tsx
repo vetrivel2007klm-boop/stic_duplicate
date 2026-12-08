@@ -133,16 +133,16 @@ export default function MentorsPage() {
       showAlert(emailCheck.error, "warning");
       return;
     }
-    const phoneCheck = validatePhone(formData.phone, { required: false });
-    if (!phoneCheck.valid) {
-      showAlert(phoneCheck.error, "warning");
+    const phoneCheck = validatePhone(formData.phone, { required: true });
+    if (!phoneCheck.valid || !phoneCheck.value) {
+      showAlert(phoneCheck.valid ? "Phone number is required." : phoneCheck.error, "warning");
       return;
     }
 
     const payload = {
       name: nameCheck.value,
       email: emailCheck.value,
-      phone: phoneCheck.value ?? "",
+      phone: phoneCheck.value,
     };
 
     setSubmitting(true);
@@ -543,7 +543,7 @@ export default function MentorsPage() {
                       email: !editingMentor && !emailTouched ? suggestMentorEmail(nextName) : prev.email,
                     }));
                   }}
-                  placeholder="Dr. Rajesh Kumar"
+                  placeholder="e.g., Dr. Rajesh Kumar"
                   className="input-field text-[13px] px-3.5 py-2.5"
                   required
                 />
@@ -558,14 +558,14 @@ export default function MentorsPage() {
                     setEmailTouched(true);
                     setFormData({ ...formData, email: e.target.value });
                   }}
-                  placeholder="Enter mentor email"
+                  placeholder="e.g., name@sairam.edu.in"
                   className="input-field text-[13px] px-3.5 py-2.5"
                   required
                 />
               </div>
 
               <div>
-                <label className="label mb-1.5">Phone Number (10 digits)</label>
+                <label className="label mb-1.5">Phone Number (10 digits) *</label>
                 <input
                   type="tel"
                   inputMode="numeric"
@@ -574,8 +574,9 @@ export default function MentorsPage() {
                   onChange={(e) =>
                     setFormData({ ...formData, phone: sanitizePhoneInput(e.target.value) })
                   }
-                  placeholder="9876543210"
+                  placeholder="e.g., 9876543210"
                   className="input-field text-[13px] px-3.5 py-2.5"
+                  required
                 />
               </div>
 

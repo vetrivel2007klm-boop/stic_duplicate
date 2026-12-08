@@ -297,7 +297,7 @@ export default function AddStudentPage() {
                 value={form.name}
                 onChange={handleChange}
                 className="input-field"
-                placeholder="Enter full name"
+                placeholder="e.g., John Doe"
                 required
                 disabled={saving || loadingData}
               />
@@ -326,7 +326,7 @@ export default function AddStudentPage() {
                   }));
                 }}
                 className="input-field font-mono uppercase"
-                placeholder="Enter Student ID"
+                placeholder="e.g., SEC24CS040 or SIT24CS987"
                 required
                 disabled={saving || loadingData}
               />
@@ -345,7 +345,7 @@ export default function AddStudentPage() {
                   setForm((prev) => ({ ...prev, university_roll_no: digitsOnly }));
                 }}
                 className="input-field font-mono"
-                placeholder="Enter 16-digit roll number"
+                placeholder="e.g., 4124231040010001"
                 required
                 disabled={saving || loadingData}
               />
@@ -359,7 +359,7 @@ export default function AddStudentPage() {
                 value={form.domain}
                 onChange={handleChange}
                 className="input-field"
-                placeholder="Enter domain"
+                placeholder="e.g., Full Stack Web Development"
                 required
                 disabled={saving || loadingData}
               />
@@ -391,7 +391,7 @@ export default function AddStudentPage() {
                 value={form.email}
                 onChange={handleChange}
                 className="input-field"
-                placeholder="Enter email address"
+                placeholder="e.g., sec24cs040@sairamtap.edu.in"
                 required
                 disabled={saving || loadingData}
               />
@@ -407,7 +407,7 @@ export default function AddStudentPage() {
                 value={form.phone}
                 onChange={handleChange}
                 className="input-field"
-                placeholder="Enter 10-digit phone"
+                placeholder="e.g., 9876543210"
                 disabled={saving || loadingData}
               />
             </div>
@@ -422,7 +422,7 @@ export default function AddStudentPage() {
                 required
                 disabled={saving || loadingData}
               >
-                <option value="">Select department</option>
+                {!form.deptid && <option value="" disabled hidden>Select department</option>}
                 {departments.map((dept) => (
                   <option key={dept.id} value={dept.id}>
                     {formatDepartmentShort(dept.deptname)}
@@ -441,7 +441,7 @@ export default function AddStudentPage() {
                 required
                 disabled={saving || loadingData}
               >
-                <option value="">Select college</option>
+                {!form.collegename && <option value="" disabled hidden>Select college</option>}
                 {organizations.map((org) => (
                   <option key={org.id} value={org.id}>
                     {org.collegename}
@@ -460,7 +460,7 @@ export default function AddStudentPage() {
                 required
                 disabled={saving || loadingData}
               >
-                <option value="">Select a mentor</option>
+                {!form.mentor_id && <option value="" disabled hidden>Select a mentor</option>}
                 {mentors.map((mentor) => (
                   <option key={mentor.id} value={mentor.id}>
                     {mentor.name}

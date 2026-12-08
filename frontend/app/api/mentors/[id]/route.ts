@@ -41,7 +41,7 @@ export async function PUT(request: Request, { params }: Params) {
 
     let nextPhone = existing.phone;
     if (body.phone !== undefined) {
-      const phoneCheck = validatePhone(str(body.phone), { required: false });
+      const phoneCheck = validatePhone(str(body.phone), { required: true });
       if (!phoneCheck.valid) throw new HttpError(400, phoneCheck.error);
       nextPhone = phoneCheck.value;
     }

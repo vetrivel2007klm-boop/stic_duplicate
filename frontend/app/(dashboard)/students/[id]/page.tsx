@@ -133,6 +133,9 @@ export default function StudentProfilePage({
       setReturnPage(parsedPage);
       sessionStorage.setItem("students_current_page", String(parsedPage));
     }
+    if (params.get("edit") === "1") {
+      setEditing(true);
+    }
     const currentRole = localStorage.getItem("role") || "ADMIN";
     setRole(currentRole);
     setLoadingInternships(true);
@@ -666,7 +669,7 @@ export default function StudentProfilePage({
             {presentDays}/{totalDays} days
           </p>
           <Link
-            href={`/attendance/${student.id}`}
+            href={`/attendance/${student.id}?from=student${returnPage > 1 ? `&page=${returnPage}` : ""}${editing ? "&edit=1" : ""}`}
             className="text-[11px] text-primary font-semibold mt-1 inline-block no-underline hover:underline"
             style={{ fontFamily: "Sora, sans-serif" }}
           >

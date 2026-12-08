@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     if (!nameCheck.valid) throw new HttpError(400, nameCheck.error);
     const emailCheck = validateMentorEmail(str(body.email));
     if (!emailCheck.valid) throw new HttpError(400, emailCheck.error);
-    const phoneCheck = validatePhone(str(body.phone), { required: false });
+    const phoneCheck = validatePhone(str(body.phone), { required: true });
     if (!phoneCheck.valid) throw new HttpError(400, phoneCheck.error);
 
     const name = nameCheck.value;
