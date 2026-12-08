@@ -22,8 +22,8 @@ function getPublicBuffer(relativePath: string): Buffer {
     path.join(__dirname, '..', '..', 'public', normalized),
   ];
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
-      const buf = fs.readFileSync(candidate);
+    if (fs.existsSync(/*turbopackIgnore: true*/ candidate)) {
+      const buf = fs.readFileSync(/*turbopackIgnore: true*/ candidate);
       publicBufferCache.set(relativePath, buf);
       return buf;
     }

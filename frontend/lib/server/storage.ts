@@ -154,9 +154,9 @@ export async function uploadFile(
       throw error;
     }
     // Local fallback when local MinIO is stopped so uploads and document generation keep working.
-    const targetDir = path.join(getLocalUploadsRoot(), directory);
+    const targetDir = path.join(/*turbopackIgnore: true*/ getLocalUploadsRoot(), directory);
     fs.mkdirSync(targetDir, { recursive: true });
-    fs.writeFileSync(path.join(targetDir, safeName), body);
+    fs.writeFileSync(path.join(/*turbopackIgnore: true*/ targetDir, safeName), body);
     console.warn(`MinIO unreachable; saved ${key} to local uploads.`);
     return `/api/storage/local/${key}`;
   }
