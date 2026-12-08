@@ -232,25 +232,28 @@ export default function Sidebar() {
   return (
     <>
       {/* Mobile Header */}
-      <header className="lg:hidden fixed top-0 left-0 right-0 h-14 bg-surface border-b border-border-light z-50 flex items-center justify-between px-4">
-        <Link href="/attendance" className="flex items-center gap-2.5 no-underline" onClick={() => setMobileOpen(false)}>
+      <header className="lg:hidden fixed top-0 left-0 right-0 min-h-14 pt-[env(safe-area-inset-top)] bg-surface/95 backdrop-blur-md border-b border-border-light z-50 flex items-center justify-between px-4">
+        <Link href="/attendance" className="flex items-center gap-2.5 min-w-0 no-underline" onClick={() => setMobileOpen(false)}>
           <Image
             src="/logo.jpeg"
             alt="STIC Logo"
             width={32}
             height={32}
-            className="rounded-lg"
+            className="rounded-lg shrink-0"
           />
           <span
-            className="text-[14px] font-bold text-primary"
+            className="text-[14px] font-bold text-primary truncate"
             style={{ fontFamily: "Sora, sans-serif" }}
           >
             Intern Management
           </span>
         </Link>
         <button
+          type="button"
+          aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileOpen}
           onClick={() => setMobileOpen(!mobileOpen)}
-          className="p-2 -mr-2 text-text-secondary hover:text-primary transition-colors bg-transparent border-0 cursor-pointer"
+          className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-lg text-text-secondary hover:text-primary hover:bg-primary-50 transition-colors bg-transparent border-0 cursor-pointer shrink-0"
         >
           {mobileOpen ? <X size={22} /> : <Menu size={22} />}
         </button>
@@ -267,9 +270,9 @@ export default function Sidebar() {
       {/* Mobile Sidebar */}
       <aside
         className={`
-          lg:hidden fixed top-14 left-0 bottom-0 w-[260px] bg-surface border-r border-border-light z-50
-          transform transition-transform duration-300 ease-out
-          ${mobileOpen ? "translate-x-0" : "-translate-x-full"}
+          lg:hidden fixed top-14 left-0 bottom-0 w-[min(280px,84vw)] pb-[env(safe-area-inset-bottom)] bg-surface border-r border-border-light z-50
+          flex flex-col shadow-xl transform transition-transform duration-300 ease-out
+          ${mobileOpen ? "translate-x-0" : "-translate-x-full pointer-events-none"}
         `}
       >
         {sidebarContent}

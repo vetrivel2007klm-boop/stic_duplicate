@@ -508,7 +508,7 @@ export default function StudentsPage() {
           </p>
         </div>
         {role === "ADMIN" && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/students/add"
               className="btn-secondary flex items-center gap-2 no-underline"

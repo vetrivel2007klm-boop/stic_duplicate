@@ -437,9 +437,9 @@ export default function DashboardLayout({
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background">
       <Sidebar />
-      <main className="lg:ml-[240px] min-h-screen pt-14 lg:pt-0">
+      <main className="lg:ml-[240px] min-h-dvh pt-14 lg:pt-0 pb-[env(safe-area-inset-bottom)]">
         <div className={`container-fluid py-5 lg:py-6 mx-auto ${pathname.startsWith("/food") ? "max-w-[1500px]" : "max-w-[1100px]"}`}>
           {children}
         </div>

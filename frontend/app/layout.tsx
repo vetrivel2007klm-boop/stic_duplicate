@@ -1,10 +1,23 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppProvider } from "@/lib/store";
 
 export const metadata: Metadata = {
   title: "Intern Management | Sri Sairam Techno Incubator Foundation",
   description: "Intern Management & Student Portal for Sri Sairam Techno Incubator Foundation",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    title: "STIC Portal",
+    statusBarStyle: "default",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0D47A1",
 };
 
 export default function RootLayout({

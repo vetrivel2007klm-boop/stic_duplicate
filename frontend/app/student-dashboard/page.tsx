@@ -334,7 +334,7 @@ function StudentDashboardContent() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="min-h-dvh flex items-center justify-center bg-background">
         <div className="w-8 h-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
       </div>
     );
@@ -346,27 +346,28 @@ function StudentDashboardContent() {
 
   if (profile.is_first_login) {
     return (
-      <div className="min-h-screen bg-background flex flex-col">
-        <header className="bg-white border-b border-border-light sticky top-0 z-50 shadow-sm">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-purple-700 flex items-center justify-center shadow-lg">
+      <div className="min-h-dvh bg-background flex flex-col pb-[env(safe-area-inset-bottom)]">
+        <header className="bg-white border-b border-border-light sticky top-0 z-50 shadow-sm pt-[env(safe-area-inset-top)]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-purple-700 flex items-center justify-center shadow-lg shrink-0">
                 <GraduationCap size={20} className="text-white" />
               </div>
-              <div>
-                <h1 className="text-lg font-bold text-text-primary" style={{ fontFamily: "Sora, sans-serif" }}>
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-bold text-text-primary truncate" style={{ fontFamily: "Sora, sans-serif" }}>
                   Student Portal
                 </h1>
-                <p className="text-xs text-text-muted">Welcome, {profile.name}</p>
+                <p className="text-xs text-text-muted truncate">Welcome, {profile.name}</p>
               </div>
             </div>
             <button
               onClick={handleLogout}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-danger hover:bg-danger-light border border-danger/20 transition-all"
+              aria-label="Logout"
+              className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold text-danger hover:bg-danger-light border border-danger/20 transition-all shrink-0 cursor-pointer bg-transparent"
               style={{ fontFamily: "Sora, sans-serif" }}
             >
               <LogOut size={16} />
-              Logout
+              <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
         </header>
@@ -506,38 +507,40 @@ function StudentDashboardContent() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background pb-[env(safe-area-inset-bottom)]">
       {/* Header */}
-      <header className="bg-white border-b border-border-light sticky top-0 z-50 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-purple-700 flex items-center justify-center shadow-lg">
+      <header className="bg-white border-b border-border-light sticky top-0 z-50 shadow-sm pt-[env(safe-area-inset-top)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-purple-700 flex items-center justify-center shadow-lg shrink-0">
                 <GraduationCap size={20} className="text-white" />
               </div>
-              <div>
-                <h1 className="text-lg font-bold text-text-primary" style={{ fontFamily: "Sora, sans-serif" }}>
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-bold text-text-primary truncate" style={{ fontFamily: "Sora, sans-serif" }}>
                   Student Portal
                 </h1>
-                <p className="text-xs text-text-muted">Welcome, {profile.name}</p>
+                <p className="text-xs text-text-muted truncate">Welcome, {profile.name}</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 onClick={() => setShowPasswordModal(true)}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-primary hover:bg-primary-light border border-primary/20 transition-all"
+                aria-label="Change Password"
+                className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold text-primary hover:bg-primary-light border border-primary/20 transition-all cursor-pointer bg-transparent"
                 style={{ fontFamily: "Sora, sans-serif" }}
               >
                 <Lock size={16} />
-                Change Password
+                <span className="hidden sm:inline">Change Password</span>
               </button>
               <button
                 onClick={handleLogout}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-danger hover:bg-danger-light border border-danger/20 transition-all"
+                aria-label="Logout"
+                className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold text-danger hover:bg-danger-light border border-danger/20 transition-all cursor-pointer bg-transparent"
                 style={{ fontFamily: "Sora, sans-serif" }}
               >
                 <LogOut size={16} />
-                Logout
+                <span className="hidden sm:inline">Logout</span>
               </button>
             </div>
           </div>
