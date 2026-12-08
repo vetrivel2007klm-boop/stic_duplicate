@@ -11,7 +11,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ date
 
     const payload = await appCache.get(
       `portal:attendance:date:${date}`,
-      20,
+      60,
       async () => {
         const records = await prisma.attendance.findMany({
           where: { date: new Date(date) },
@@ -25,7 +25,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ date
           regno: record.user.student?.regNo || "",
         }));
       },
-      ["portal-read"]
+      ["portal:attendance", "portal:students"]
     );
 
     return Response.json(payload);

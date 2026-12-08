@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useLiveSync } from "@/lib/store";
-import { api } from "@/lib/api";
+import { api, peekCachedGet, setCachedGet } from "@/lib/api";
 import { Mentor } from "@/lib/types";
 import { sanitizePhoneInput, suggestMentorEmail, validateEmail, validateMentorEmail, validateName, validatePhone } from "@/lib/validation";
 import {
@@ -84,7 +84,13 @@ export default function MentorsPage() {
       router.replace("/profile");
       return;
     }
-    setLoading(true);
+    const cached = peekCachedGet<Mentor[]>("mentors");
+    if (cached && cached.length > 0) {
+      setMentors(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     void loadMentors();
   }, [router, loadMentors]);
 
@@ -149,14 +155,23 @@ export default function MentorsPage() {
     try {
       if (editingMentor) {
         const id = editingMentor.mid || editingMentor.id;
-        await api.updateMentor(id, payload);
+        const updated = await api.updateMentor(id, payload);
+        setMentors((prev) => {
+          const next = prev.map((m) => ((m.mid || m.id) === id ? updated : m));
+          setCachedGet("mentors", next, 15_000);
+          return next;
+        });
         showAlert("Mentor details updated successfully!", "success");
       } else {
-        await api.createMentor(payload);
+        const created = await api.createMentor(payload);
+        setMentors((prev) => {
+          const next = [...prev, created].sort((a, b) => a.name.localeCompare(b.name));
+          setCachedGet("mentors", next, 15_000);
+          return next;
+        });
         showAlert(`New mentor added successfully. Login credentials have been sent to ${emailCheck.value}.`, "success");
       }
       setModalOpen(false);
-      await loadMentors();
     } catch (err: unknown) {
       showAlert(err instanceof Error ? err.message : "Failed to save mentor details", "error");
     } finally {
@@ -173,8 +188,12 @@ export default function MentorsPage() {
       onConfirm: async () => {
         try {
           await api.deleteMentor(id);
+          setMentors((prev) => {
+            const next = prev.filter((m) => (m.mid || m.id) !== id);
+            setCachedGet("mentors", next, 15_000);
+            return next;
+          });
           showAlert("Mentor deleted successfully", "success");
-          await loadMentors();
         } catch (err: unknown) {
           showAlert(err instanceof Error ? err.message : "Failed to delete mentor", "error");
         } finally {

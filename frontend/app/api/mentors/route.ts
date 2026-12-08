@@ -12,7 +12,7 @@ export async function GET(request: Request) {
     await requireUser(request, ["ADMIN", "MENTOR"]);
     const payload = await appCache.get(
       "portal:mentors:list",
-      60,
+      120,
       async () => {
         const [mentors, attendanceRows] = await Promise.all([
           prisma.mentor.findMany({
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
         ]);
         return Promise.all(mentors.map((mentor) => formatMentor(mentor, attendanceRows)));
       },
-      ["portal-read"]
+      ["portal:mentors", "portal:students", "portal:internships", "portal:attendance"]
     );
     return Response.json(payload);
   });

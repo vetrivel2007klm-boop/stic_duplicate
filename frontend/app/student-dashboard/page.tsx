@@ -4,7 +4,7 @@ import { Suspense, useState, useEffect, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { InternshipRecord } from "@/lib/types";
-import { api, clearClientSessionCache } from "@/lib/api";
+import { api, clearClientSessionCache, peekCachedGet } from "@/lib/api";
 import { validatePassword } from "@/lib/validation";
 import { useLiveSync } from "@/lib/store";
 import {
@@ -108,6 +108,15 @@ function StudentDashboardContent() {
 
   useEffect(() => {
     setMounted(true);
+    const cachedProfile = peekCachedGet<StudentProfile>("student:portal:profile");
+    const cachedAttendance = peekCachedGet<AttendanceRecord[]>("student:portal:attendance");
+    if (cachedProfile) {
+      setProfile(cachedProfile);
+      if (cachedAttendance) setAttendance(cachedAttendance);
+      const cachedInternships = peekCachedGet<InternshipRecord[]>(`students:${cachedProfile.id}:internships`);
+      if (cachedInternships) setAllInternships(cachedInternships);
+      setLoading(false);
+    }
   }, []);
 
   const loadData = useCallback(async () => {
@@ -118,8 +127,24 @@ function StudentDashboardContent() {
         return;
       }
 
-      const profileData = await api.getStudentProfile();
+      let storedUserId: string | null = null;
+      try {
+        const rawUser = localStorage.getItem("user");
+        const parsed = rawUser ? (JSON.parse(rawUser) as { id?: string }) : null;
+        storedUserId = parsed?.id ? String(parsed.id) : null;
+      } catch {
+        storedUserId = null;
+      }
+
+      // Fetch profile, attendance, and internships concurrently instead of sequentially.
+      const [profileData, attendanceData, preloadedInternships] = await Promise.all([
+        api.getStudentProfile(),
+        api.getStudentAttendance().catch(() => null),
+        storedUserId ? api.getInternshipsByStudent(storedUserId).catch(() => null) : Promise.resolve(null),
+      ]);
+
       setProfile(profileData);
+      if (attendanceData) setAttendance(attendanceData);
 
       // Enforce mandatory first-login password change directly from backend DB state.
       if (profileData?.is_first_login) {
@@ -127,16 +152,15 @@ function StudentDashboardContent() {
         return;
       }
 
-      const attendanceData = await api.getStudentAttendance();
-      setAttendance(attendanceData);
-
-      if (attendanceData.length > 0) {
+      if (attendanceData && attendanceData.length > 0) {
         const latestRecord = [...attendanceData].sort((a, b) => b.date.localeCompare(a.date))[0];
         const [year, month] = latestRecord.date.split("-").map(Number);
         setCalendarMonth(new Date(year, month - 1, 1));
       }
 
-      if (profileData?.id) {
+      if (preloadedInternships) {
+        setAllInternships(preloadedInternships);
+      } else if (profileData?.id) {
         const internshipsList = await api.getInternshipsByStudent(String(profileData.id));
         setAllInternships(internshipsList);
       }

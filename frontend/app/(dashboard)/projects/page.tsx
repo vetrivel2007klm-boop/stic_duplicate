@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useLiveSync } from "@/lib/store";
-import { api } from "@/lib/api";
+import { api, peekCachedGet, setCachedGet } from "@/lib/api";
 import { Project } from "@/lib/types";
 import {
   Search,
@@ -65,7 +65,13 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     setMounted(true);
-    setLoading(true);
+    const cached = peekCachedGet<Project[]>("projects");
+    if (cached && cached.length > 0) {
+      setProjects(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     void loadProjects();
   }, [loadProjects]);
 
@@ -102,14 +108,23 @@ export default function ProjectsPage() {
     setSubmitting(true);
     try {
       if (editingProject) {
-        await api.updateProject(editingProject.id, formData);
+        const updated = await api.updateProject(editingProject.id, formData);
+        setProjects((prev) => {
+          const next = prev.map((p) => (String(p.id) === String(editingProject.id) ? updated : p));
+          setCachedGet("projects", next, 15_000);
+          return next;
+        });
         showAlert("Project updated successfully!", "success");
       } else {
-        await api.createProject(formData);
+        const created = await api.createProject(formData);
+        setProjects((prev) => {
+          const next = [created, ...prev];
+          setCachedGet("projects", next, 15_000);
+          return next;
+        });
         showAlert("New project created successfully!", "success");
       }
       setShowModal(false);
-      await loadProjects();
     } catch (err: unknown) {
       showAlert(err instanceof Error ? err.message : "Failed to save project", "error");
     } finally {
@@ -127,8 +142,12 @@ export default function ProjectsPage() {
       onConfirm: async () => {
         try {
           await api.deleteProject(project.id);
+          setProjects((prev) => {
+            const next = prev.filter((p) => String(p.id) !== String(project.id));
+            setCachedGet("projects", next, 15_000);
+            return next;
+          });
           showAlert("Project deleted successfully", "success");
-          await loadProjects();
         } catch (err: unknown) {
           showAlert(err instanceof Error ? err.message : "Failed to delete project", "error");
         } finally {

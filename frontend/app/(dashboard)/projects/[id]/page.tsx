@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useLiveSync } from "@/lib/store";
-import { api } from "@/lib/api";
+import { api, peekCachedGet } from "@/lib/api";
 import { Project, ProjectStudent } from "@/lib/types";
 import {
   ArrowLeft,
@@ -46,7 +46,17 @@ export default function ProjectDetailPage() {
 
   useEffect(() => {
     if (projectId) {
-      setLoading(true);
+      const cachedStudents = peekCachedGet<ProjectStudent[]>(`projects:${projectId}:students`);
+      const cachedProjects = peekCachedGet<Project[]>("projects");
+      if (cachedStudents) {
+        setStudents(cachedStudents);
+        if (cachedProjects) {
+          setProject(cachedProjects.find((item) => String(item.id) === projectId) || null);
+        }
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       void loadProjectStudents();
     }
   }, [projectId, loadProjectStudents]);

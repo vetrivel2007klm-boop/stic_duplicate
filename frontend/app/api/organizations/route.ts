@@ -14,7 +14,7 @@ export async function GET(request: Request) {
         const colleges = await prisma.college.findMany({ orderBy: { collegeName: "asc" } });
         return colleges.map((c) => ({ id: c.id, collegename: c.collegeName }));
       },
-      ["portal-read"]
+      ["portal:ref"]
     );
     return Response.json(payload);
   });

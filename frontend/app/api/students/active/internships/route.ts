@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     await requireUser(request, ["ADMIN"]);
     const payload = await appCache.get(
       "portal:students:active",
-      60,
+      120,
       async () => {
         const [students, attendanceRows] = await Promise.all([
           prisma.student.findMany({
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
         ]);
         return formatStudents(students, { prefetchedAttendance: attendanceRows });
       },
-      ["portal-read"]
+      ["portal:students", "portal:internships", "portal:attendance", "portal:mentors"]
     );
     return Response.json(payload);
   });

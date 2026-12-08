@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useApp } from "@/lib/store";
-import { api } from "@/lib/api";
+import { api, isTokenUnexpiredLocally } from "@/lib/api";
 import { Eye, EyeOff, ArrowRight, Shield, Rocket, Users, FileText, Calendar, GraduationCap } from "lucide-react";
 
 /** Where to go after sign-in when a food-token page sent the user here (same-site food pages only). */
@@ -22,35 +22,26 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [checkingAuth, setCheckingAuth] = useState(true);
 
   useEffect(() => {
-    const checkExistingAuth = async () => {
-      if (!localStorage.getItem("token")) {
-        setCheckingAuth(false);
-        return;
-      }
-      const isValid = await api.verifyToken();
-      if (isValid) {
-        const savedRole = localStorage.getItem("role") || "ADMIN";
-        dispatch({ type: "LOGIN" });
-        const next = foodNextTarget();
-        if (next && savedRole !== "STUDENT" && savedRole !== "MENTOR") {
-          router.replace(next);
-        } else if (savedRole === "STUDENT") {
-          router.replace("/student-dashboard");
-        } else if (savedRole === "TOKEN") {
-          router.replace("/food/dashboard");
-        } else if (savedRole === "COUNTER") {
-          router.replace("/food/scan");
-        } else {
-          router.replace("/attendance");
-        }
-      } else {
-        setCheckingAuth(false);
-      }
-    };
-    checkExistingAuth();
+    if (!isTokenUnexpiredLocally()) {
+      return;
+    }
+
+    const savedRole = localStorage.getItem("role") || "ADMIN";
+    dispatch({ type: "LOGIN" });
+    const next = foodNextTarget();
+    if (next && savedRole !== "STUDENT" && savedRole !== "MENTOR") {
+      router.replace(next);
+    } else if (savedRole === "STUDENT") {
+      router.replace("/student-dashboard");
+    } else if (savedRole === "TOKEN") {
+      router.replace("/food/dashboard");
+    } else if (savedRole === "COUNTER") {
+      router.replace("/food/scan");
+    } else {
+      router.replace("/attendance");
+    }
   }, [router, dispatch]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -80,8 +71,18 @@ export default function LoginPage() {
 
       if (userRole === "ADMIN") {
         void api.getStudents().catch(() => {});
+        // Warm secondary tabs shortly after landing data starts fetching.
+        window.setTimeout(() => {
+          void api.getMentors().catch(() => {});
+          void api.getProjects().catch(() => {});
+          void api.getAllInternships().catch(() => {});
+        }, 250);
       } else if (userRole === "MENTOR") {
         void api.getMentorStudents().catch(() => {});
+        void api.getMentorMe().catch(() => {});
+      } else if (userRole === "STUDENT") {
+        void api.getStudentProfile().catch(() => {});
+        void api.getStudentAttendance().catch(() => {});
       }
 
       // RBAC Redirection
@@ -112,14 +113,6 @@ export default function LoginPage() {
     { icon: FileText, label: "Auto Documents", desc: "Generate offer letters" },
     { icon: GraduationCap, label: "Student Portal", desc: "Self-service & uploads" },
   ];
-
-  if (checkingAuth) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="w-8 h-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row overflow-hidden">

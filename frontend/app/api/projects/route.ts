@@ -9,7 +9,7 @@ export async function GET(request: Request) {
     await requireUser(request, ["ADMIN", "MENTOR"]);
     const payload = await appCache.get(
       "portal:projects:list",
-      20,
+      120,
       async () => {
         const projects = await prisma.project.findMany({
           include: {
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
         });
         return projects.map(formatProject);
       },
-      ["portal-read"]
+      ["portal:projects", "portal:internships", "portal:students"]
     );
     return Response.json(payload);
   });

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useLiveSync } from "@/lib/store";
-import { api } from "@/lib/api";
+import { api, peekCachedGet, setCachedGet } from "@/lib/api";
 import { InternshipRecord, Project } from "@/lib/types";
 import {
   Search,
@@ -84,7 +84,15 @@ export default function InternshipsPage() {
   }, []);
 
   useEffect(() => {
-    setLoading(internships.length === 0);
+    const cachedInternships = peekCachedGet<InternshipRecord[]>("internships:all");
+    const cachedProjects = peekCachedGet<Project[]>("projects");
+    if (cachedInternships) {
+      setInternships(cachedInternships);
+      if (cachedProjects) setProjects(cachedProjects);
+      setLoading(false);
+    } else {
+      setLoading(internships.length === 0);
+    }
     void loadData();
   }, [loadData]);
 
@@ -131,16 +139,21 @@ export default function InternshipsPage() {
 
     setSubmitting(true);
     try {
-      await api.updateInternship(editingInternship.id, {
+      const updated = await api.updateInternship(editingInternship.id, {
         project_id: formData.project_id || null,
         stipend: formData.stipend,
         start_date: formData.start_date,
         end_date: formData.end_date || undefined,
         status: formData.status,
       });
+      setInternships((prev) => {
+        const next = prev.map((row) => (String(row.id) === String(editingInternship.id) ? { ...row, ...updated } : row));
+        setCachedGet("internships:all", next, 10_000);
+        return next;
+      });
       showAlert("Internship updated successfully!", "success");
       setModalOpen(false);
-      await loadData();
+      void loadData();
     } catch (err: unknown) {
       showAlert(err instanceof Error ? err.message : "Failed to save internship", "error");
     } finally {

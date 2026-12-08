@@ -4,6 +4,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { validatePassword } from "@/lib/validation";
 import { prisma } from "./db";
 import { HttpError, readJson, str } from "./http";
+import { appCache } from "./tokens/cache";
 
 export type Role = "ADMIN" | "STUDENT" | "MENTOR" | "TOKEN" | "COUNTER";
 
@@ -73,10 +74,16 @@ export async function requireUser(
   }
 
   if ((user.role === "STUDENT" || user.role === "MENTOR") && !options?.allowFirstLogin) {
-    const dbUser = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { isFirstLogin: true },
-    });
+    const dbUser = await appCache.get(
+      `auth:firstLogin:${user.id}`,
+      120,
+      () =>
+        prisma.user.findUnique({
+          where: { id: user.id },
+          select: { isFirstLogin: true },
+        }),
+      ["auth-state"]
+    );
     if (!dbUser) {
       throw new HttpError(401, "Invalid or expired token");
     }

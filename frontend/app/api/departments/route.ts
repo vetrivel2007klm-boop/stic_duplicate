@@ -13,7 +13,7 @@ export async function GET(request: Request) {
         const departments = await prisma.department.findMany({ orderBy: { deptName: "asc" } });
         return departments.map((d) => ({ id: d.id, deptname: d.deptName }));
       },
-      ["portal-read"]
+      ["portal:ref"]
     );
     return Response.json(payload);
   });

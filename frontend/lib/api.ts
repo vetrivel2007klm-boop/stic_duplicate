@@ -6,16 +6,46 @@ const API_REQUEST_TIMEOUT_MS = 45_000;
 const nativeFetch = globalThis.fetch.bind(globalThis);
 
 export const DB_UPDATED_EVENT = "stic-db-updated";
+const SWR_STORAGE_PREFIX = "stic_swr:";
 const getResponseCache = new Map<string, { expiresAt: number; data: unknown }>();
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
 let verifiedTokenCache: { token: string; expiresAt: number } | null = null;
 let inFlightVerifyToken: { token: string; promise: Promise<boolean> } | null = null;
+
+export function isTokenUnexpiredLocally(): boolean {
+  if (typeof window === "undefined") return false;
+  const token = localStorage.getItem("token");
+  if (!token) return false;
+  try {
+    const part = token.split(".")[1];
+    if (!part) return false;
+    const decoded = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number };
+    if (typeof decoded.exp === "number" && decoded.exp * 1000 <= Date.now()) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function clearClientSessionCache() {
   getResponseCache.clear();
   inFlightGetRequests.clear();
   verifiedTokenCache = null;
   inFlightVerifyToken = null;
+  if (typeof window !== "undefined") {
+    try {
+      const toRemove: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i);
+        if (key && key.startsWith(SWR_STORAGE_PREFIX)) toRemove.push(key);
+      }
+      toRemove.forEach((k) => sessionStorage.removeItem(k));
+    } catch {
+      // Ignore storage errors in restricted contexts.
+    }
+  }
 }
 
 function cacheScopeKey(key: string): string {
@@ -23,10 +53,75 @@ function cacheScopeKey(key: string): string {
   return `${token ? token.slice(-12) : "anon"}:${key}`;
 }
 
+export function peekCachedGet<T>(key: string): T | null {
+  const scoped = cacheScopeKey(key);
+  const mem = getResponseCache.get(scoped);
+  if (mem) return mem.data as T;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(`${SWR_STORAGE_PREFIX}${scoped}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { expiresAt: number; data: T };
+    if (parsed && "data" in parsed) {
+      getResponseCache.set(scoped, { expiresAt: parsed.expiresAt || 0, data: parsed.data });
+      return parsed.data;
+    }
+  } catch {
+    // Ignore corrupt snapshot.
+  }
+  return null;
+}
+
+export function setCachedGet<T>(key: string, data: T, ttlMs = 30_000): void {
+  const scoped = cacheScopeKey(key);
+  const entry = { expiresAt: Date.now() + ttlMs, data };
+  getResponseCache.set(scoped, entry);
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.setItem(`${SWR_STORAGE_PREFIX}${scoped}`, JSON.stringify(entry));
+    } catch {
+      // Ignore storage quota issues.
+    }
+  }
+}
+
+function invalidateCachePrefixes(prefixes?: string[]) {
+  if (!prefixes || prefixes.length === 0) {
+    getResponseCache.clear();
+    return;
+  }
+  for (const scoped of Array.from(getResponseCache.keys())) {
+    const idx = scoped.indexOf(":");
+    const rawKey = idx >= 0 ? scoped.slice(idx + 1) : scoped;
+    if (prefixes.some((p) => rawKey.startsWith(p))) {
+      getResponseCache.delete(scoped);
+    }
+  }
+  if (typeof window !== "undefined") {
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const storageKey = sessionStorage.key(i);
+        if (!storageKey || !storageKey.startsWith(SWR_STORAGE_PREFIX)) continue;
+        const scoped = storageKey.slice(SWR_STORAGE_PREFIX.length);
+        const idx = scoped.indexOf(":");
+        const rawKey = idx >= 0 ? scoped.slice(idx + 1) : scoped;
+        if (prefixes.some((p) => rawKey.startsWith(p))) {
+          sessionStorage.removeItem(storageKey);
+        }
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+}
+
 async function cachedGet<T>(key: string, ttlMs: number, fetcher: () => Promise<T>): Promise<T> {
   const scoped = cacheScopeKey(key);
   const now = Date.now();
-  const cached = getResponseCache.get(scoped);
+  const cached = getResponseCache.get(scoped) ?? (() => {
+    const snap = peekCachedGet<T>(key);
+    return snap !== null ? getResponseCache.get(scoped) : undefined;
+  })();
   if (cached && cached.expiresAt > now) {
     return cached.data as T;
   }
@@ -36,7 +131,7 @@ async function cachedGet<T>(key: string, ttlMs: number, fetcher: () => Promise<T
   }
   const promise = fetcher()
     .then((data) => {
-      getResponseCache.set(scoped, { expiresAt: Date.now() + ttlMs, data });
+      setCachedGet(key, data, ttlMs);
       return data;
     })
     .finally(() => {
@@ -46,8 +141,18 @@ async function cachedGet<T>(key: string, ttlMs: number, fetcher: () => Promise<T
   return promise;
 }
 
-export function notifyDbUpdated(detail?: { skipStudents?: boolean }) {
-  getResponseCache.clear();
+function cachePrefixesForMutationUrl(url: string): string[] | undefined {
+  if (/\/api\/mentors/i.test(url)) return ["mentors", "mentor:me", "mentor:students", "students:active"];
+  if (/\/api\/projects/i.test(url)) return ["projects", "internships:all", "students:active"];
+  if (/\/api\/attendance/i.test(url)) return ["attendance:", "students:", "internships:all", "student:portal:", "mentor:students"];
+  if (/\/api\/internships/i.test(url)) return ["internships:all", "students:", "projects", "mentors", "mentor:students", "student:portal:"];
+  if (/\/api\/student\/portal/i.test(url)) return ["student:portal:", "students:", "internships:all"];
+  if (/\/api\/students/i.test(url)) return ["students:", "mentor:students", "internships:all", "mentors", "projects"];
+  return undefined;
+}
+
+export function notifyDbUpdated(detail?: { skipStudents?: boolean; prefixes?: string[] }) {
+  invalidateCachePrefixes(detail?.prefixes);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(DB_UPDATED_EVENT, { detail }));
   }
@@ -84,7 +189,13 @@ async function apiFetch(
         (method === "DELETE" && /\/api\/students\/[^/]+$/.test(url)) ||
         (method === "POST" && /\/api\/students$/.test(url)) ||
         (method === "PUT" && /\/api\/students\/[^/]+\/with-internship$/.test(url));
-      notifyDbUpdated(isDirectStudentMutation ? { skipStudents: true } : undefined);
+      const prefixes = cachePrefixesForMutationUrl(url)?.filter(
+        (prefix) => !(isDirectStudentMutation && prefix === "students:")
+      );
+      notifyDbUpdated({
+        ...(isDirectStudentMutation ? { skipStudents: true } : {}),
+        prefixes,
+      });
     }
 
     return response;
@@ -368,11 +479,13 @@ export const api = {
   },
 
   async getProjectStudents(projectId: string | number): Promise<ProjectStudent[]> {
-    const res = await fetch(`${API_BASE}/projects/${projectId}/students`, {
-      headers: getAuthHeaders(),
+    return cachedGet(`projects:${projectId}:students`, 20_000, async () => {
+      const res = await fetch(`${API_BASE}/projects/${projectId}/students`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) throw await getResponseError(res, "Failed to fetch project students");
+      return res.json();
     });
-    if (!res.ok) throw await getResponseError(res, "Failed to fetch project students");
-    return res.json();
   },
   
   //INCUBATION MENTORS
@@ -387,11 +500,13 @@ export const api = {
   },
 
   async getMentorMe(): Promise<Mentor> {
-    const res = await fetch(`${API_BASE}/mentors/me`, {
-      headers: getAuthHeaders(),
+    return cachedGet("mentor:me", 60_000, async () => {
+      const res = await fetch(`${API_BASE}/mentors/me`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) throw await getResponseError(res, "Failed to fetch mentor profile");
+      return await res.json();
     });
-    if (!res.ok) throw await getResponseError(res, "Failed to fetch mentor profile");
-    return await res.json();
   },
 
   async changeMentorPassword(oldPassword: string, newPassword: string): Promise<{ message: string; access_token?: string }> {
@@ -941,13 +1056,15 @@ export const api = {
   // ── ATTENDANCE ─────────────────────────────────────────────
 
   async getAttendanceByDate(date: string): Promise<AttendanceLog[]> {
-    const res = await fetch(`${API_BASE}/attendance/date/${date}`, {
-      headers: getAuthHeaders(),
+    return cachedGet(`attendance:date:${date}`, 15_000, async () => {
+      const res = await fetch(`${API_BASE}/attendance/date/${date}`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) throw await getResponseError(res, 'Failed to fetch attendance');
+      const data = await res.json();
+      const records: BackendAttendance[] = data.attendance || data;
+      return records.map(transformAttendance);
     });
-    if (!res.ok) throw await getResponseError(res, 'Failed to fetch attendance');
-    const data = await res.json();
-    const records: BackendAttendance[] = data.attendance || data;
-    return records.map(transformAttendance);
   },
 
   async getAttendanceByStudent(studentId: string): Promise<AttendanceLog[]> {
@@ -1137,14 +1254,16 @@ export const api = {
     attendance_percentage?: number;
     all_days_present?: boolean;
   }> {
-    const res = await fetch(`${API_BASE}/student/portal`, {
-      headers: getAuthHeaders(),
+    return cachedGet("student:portal:profile", 20_000, async () => {
+      const res = await fetch(`${API_BASE}/student/portal`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) {
+        const error = await res.json().catch(() => ({ detail: "Failed to fetch student profile" }));
+        throw new Error(error.detail);
+      }
+      return res.json();
     });
-    if (!res.ok) {
-      const error = await res.json().catch(() => ({ detail: "Failed to fetch student profile" }));
-      throw new Error(error.detail);
-    }
-    return res.json();
   },
 
   async getStudentAttendance(): Promise<{
@@ -1156,16 +1275,18 @@ export const api = {
     is_half_day: boolean;
     status: boolean;
   }[]> {
-    const res = await fetch(`${API_BASE}/student/portal/attendance`, {
-      headers: getAuthHeaders(),
+    return cachedGet("student:portal:attendance", 20_000, async () => {
+      const res = await fetch(`${API_BASE}/student/portal/attendance`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) {
+        const error = await res.json().catch(() => ({ detail: "Failed to fetch attendance" }));
+        throw new Error(error.detail);
+      }
+      const data = await res.json();
+      if (Array.isArray(data)) return data;
+      return data.attendance || [];
     });
-    if (!res.ok) {
-      const error = await res.json().catch(() => ({ detail: "Failed to fetch attendance" }));
-      throw new Error(error.detail);
-    }
-    const data = await res.json();
-    if (Array.isArray(data)) return data;
-    return data.attendance || [];
   },
 
   async updateStudentPhone(phone: string): Promise<{ message: string; phone: string }> {

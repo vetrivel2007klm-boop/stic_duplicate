@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { Student, AttendanceLog } from "./types";
-import { api, clearClientSessionCache, DB_UPDATED_EVENT } from "./api";
+import { api, clearClientSessionCache, DB_UPDATED_EVENT, peekCachedGet } from "./api";
 
 interface AppState {
   isAuthenticated: boolean;
@@ -97,6 +97,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const token = localStorage.getItem("token");
     if (token) {
+      const role = localStorage.getItem("role");
+      if (role === "ADMIN" || role === "MENTOR") {
+        const snap = peekCachedGet<Student[]>(role === "MENTOR" ? "mentor:students" : "students:active");
+        if (snap && snap.length > 0) {
+          dispatch({ type: "SET_STUDENTS", payload: snap });
+        }
+      }
       dispatch({ type: "LOGIN" });
     }
   }, []);

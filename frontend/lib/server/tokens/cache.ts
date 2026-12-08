@@ -105,6 +105,16 @@ if (!globalCache._appCache) {
 
 export const appCache = globalCache._appCache;
 
-export function invalidatePortalReadCache() {
-  appCache.invalidateTags(["portal-read"]);
+const DEFAULT_PORTAL_TAGS = [
+  "portal-read",
+  "portal:students",
+  "portal:mentors",
+  "portal:internships",
+  "portal:projects",
+  "portal:attendance",
+  "portal:ref",
+];
+
+export function invalidatePortalReadCache(tags?: string[]) {
+  appCache.invalidateTags(tags && tags.length > 0 ? tags : DEFAULT_PORTAL_TAGS);
 }

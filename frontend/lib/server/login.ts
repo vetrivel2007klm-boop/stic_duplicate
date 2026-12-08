@@ -17,27 +17,34 @@ export function handleLogin(request: Request): Promise<Response> {
       throw new HttpError(400, "Email/RegNo and password are required");
     }
 
-    const where = loginId.includes("@")
-      ? { email: { equals: loginId, mode: "insensitive" as const } }
-      : {
-          OR: [
-            { student: { is: { regNo: { equals: loginId, mode: "insensitive" as const } } } },
-            { student: { is: { idNo: { equals: loginId, mode: "insensitive" as const } } } },
-          ],
-        };
+    const userSelect = {
+      id: true,
+      email: true,
+      passwordHash: true,
+      role: true,
+      isFirstLogin: true,
+      student: { select: { sid: true, regNo: true, name: true } },
+      mentor: { select: { name: true } },
+    } as const;
 
-    const user = await prisma.user.findFirst({
-      where,
-      select: {
-        id: true,
-        email: true,
-        passwordHash: true,
-        role: true,
-        isFirstLogin: true,
-        student: { select: { sid: true, regNo: true, name: true } },
-        mentor: { select: { name: true } },
-      },
-    });
+    const user = loginId.includes("@")
+      ? (await prisma.user.findUnique({
+          where: { email: loginId.toLowerCase() },
+          select: userSelect,
+        })) ??
+        (await prisma.user.findFirst({
+          where: { email: { equals: loginId, mode: "insensitive" as const } },
+          select: userSelect,
+        }))
+      : await prisma.user.findFirst({
+          where: {
+            OR: [
+              { student: { is: { regNo: { equals: loginId, mode: "insensitive" as const } } } },
+              { student: { is: { idNo: { equals: loginId, mode: "insensitive" as const } } } },
+            ],
+          },
+          select: userSelect,
+        });
 
     // Same message for unknown accounts and wrong passwords so logins can't be used to probe for accounts.
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
