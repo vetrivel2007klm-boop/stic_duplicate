@@ -4,7 +4,7 @@ import { prisma } from "./db";
 import { dateOnly } from "./format";
 import { HttpError } from "./http";
 import { generateCompletionCertificatePdf, generateOfferLetterPdf } from "./pdf";
-import { STORAGE_DIRECTORIES, fileUrl, internshipFileUrls, uploadFile } from "./storage";
+import { STORAGE_DIRECTORIES, deleteFile, fileUrl, internshipFileUrls, uploadFile } from "./storage";
 import { sendCompletionCertificateEmail } from "./email";
 import { calculateInternshipDays } from "@/lib/studentDisplay";
 
@@ -345,13 +345,19 @@ export async function formatInternship(
   };
 }
 
+function studentFileSlug(student: { idNo?: string | null; regNo?: string | null } | null | undefined, fallbackId: string): string {
+  const raw = (student?.regNo || student?.idNo || fallbackId).trim();
+  return raw.replace(/[^a-zA-Z0-9._-]/g, "_");
+}
+
 /**
- * Generates (or uses the uploaded) official offer letter PDF, uploads it to object storage,
- * and saves the storage key on the internship record.
+ * Generates (or uses the uploaded) official offer letter PDF, stores a single copy per student
+ * in object storage (overwriting in place on updates), and saves the single key on the DB record.
  */
 export async function generateAndSaveOfferLetter(
   internshipId: string,
-  uploadedBuffer?: Uint8Array
+  uploadedBuffer?: Uint8Array,
+  options?: { force?: boolean }
 ): Promise<{
   key: string;
   url: string | null;
@@ -382,6 +388,33 @@ export async function generateAndSaveOfferLetter(
   const projectName = internship.project?.name || "STIC Incubation";
   const startDate = dateOnly(internship.startDate);
   const endDate = dateOnly(internship.endDate);
+
+  // Enforce at most one stored offer letter per student unless replacing with an uploaded/updated copy.
+  const existingOffer =
+    internship.ofrLtrUrl ||
+    (
+      await prisma.internship.findFirst({
+        where: { stuId: internship.stuId, ofrLtrUrl: { not: null } },
+        orderBy: { createdAt: "desc" },
+        select: { ofrLtrUrl: true },
+      })
+    )?.ofrLtrUrl ||
+    null;
+
+  if (existingOffer && !uploadedBuffer && !options?.force) {
+    if (!internship.ofrLtrUrl) {
+      await prisma.internship.update({ where: { id: internshipId }, data: { ofrLtrUrl: existingOffer } });
+    }
+    return {
+      key: existingOffer,
+      url: await fileUrl(existingOffer),
+      pdf: new Uint8Array(),
+      projectName,
+      startDate,
+      endDate,
+    };
+  }
+
   const pdf =
     uploadedBuffer ??
     (await generateOfferLetterPdf({
@@ -399,16 +432,28 @@ export async function generateAndSaveOfferLetter(
       stipend: internship.stipend,
     }));
 
-  const filename = `offer_${student?.idNo || internshipId}_${Date.now()}.pdf`;
+  // Deterministic filename per student overwrites in place so only 1 copy exists in storage.
+  const filename = `offer_${studentFileSlug(student, internship.stuId)}.pdf`;
   const key = await uploadFile(STORAGE_DIRECTORIES.OFFER_LETTERS, filename, pdf, "application/pdf");
-  await prisma.internship.update({ where: { id: internshipId }, data: { ofrLtrUrl: key } });
+
+  await prisma.$transaction([
+    prisma.internship.updateMany({
+      where: { stuId: internship.stuId, id: { not: internshipId }, ofrLtrUrl: { not: null } },
+      data: { ofrLtrUrl: null },
+    }),
+    prisma.internship.update({ where: { id: internshipId }, data: { ofrLtrUrl: key } }),
+  ]);
+
+  if (existingOffer && existingOffer !== key) {
+    void deleteFile(existingOffer);
+  }
 
   return { key, url: await fileUrl(key), pdf, projectName, startDate, endDate };
 }
 
 /**
- * Generates (or uses the uploaded) completion certificate PDF, uploads it to storage,
- * saves `compCertUrl`, and sets the internship status to COMPELETED.
+ * Generates (or uses the uploaded) completion certificate PDF, stores a single copy per student
+ * in storage, saves `compCertUrl`, and sets the internship status to COMPELETED.
  */
 export async function generateAndSaveCompletionCertificate(
   internshipId: string,
@@ -432,6 +477,28 @@ export async function generateAndSaveCompletionCertificate(
   });
   if (!internship) throw new HttpError(404, "Internship not found");
 
+  // Enforce at most one stored completion letter per student unless explicitly replaced by an upload.
+  const existingCert =
+    internship.compCertUrl ||
+    (
+      await prisma.internship.findFirst({
+        where: { stuId: internship.stuId, compCertUrl: { not: null } },
+        orderBy: { createdAt: "desc" },
+        select: { compCertUrl: true },
+      })
+    )?.compCertUrl ||
+    null;
+
+  if (existingCert && !uploadedBuffer) {
+    if (!internship.compCertUrl || internship.status !== "COMPELETED") {
+      await prisma.internship.update({
+        where: { id: internshipId },
+        data: { compCertUrl: existingCert, status: "COMPELETED" },
+      });
+    }
+    return { key: existingCert, url: await fileUrl(existingCert) };
+  }
+
   const student = internship.user.student;
   const pdf =
     uploadedBuffer ??
@@ -445,12 +512,24 @@ export async function generateAndSaveCompletionCertificate(
       endDate: internship.endDate,
     }));
 
-  const filename = `completion_certificate_${student?.idNo || internshipId}_${Date.now()}.pdf`;
+  // Deterministic filename per student overwrites in place so only 1 copy exists in storage.
+  const filename = `completion_certificate_${studentFileSlug(student, internship.stuId)}.pdf`;
   const key = await uploadFile(STORAGE_DIRECTORIES.COMPLETION_CERTS, filename, pdf, "application/pdf");
-  await prisma.internship.update({
-    where: { id: internshipId },
-    data: { compCertUrl: key, status: "COMPELETED" },
-  });
+
+  await prisma.$transaction([
+    prisma.internship.updateMany({
+      where: { stuId: internship.stuId, id: { not: internshipId }, compCertUrl: { not: null } },
+      data: { compCertUrl: null },
+    }),
+    prisma.internship.update({
+      where: { id: internshipId },
+      data: { compCertUrl: key, status: "COMPELETED" },
+    }),
+  ]);
+
+  if (existingCert && existingCert !== key) {
+    void deleteFile(existingCert);
+  }
 
   // Notify student with the Completion Certificate PDF attached while keeping save instant.
   void sendCompletionCertificateEmail({

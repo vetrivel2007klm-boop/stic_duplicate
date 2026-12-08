@@ -245,7 +245,7 @@ export async function PUT(request: Request, { params }: Params) {
     if (internshipTargetId && offerFieldsChanged) {
       if (existing?.ofrLtrUrl) {
         // Non-blocking regeneration keeps student saves fast when an offer letter already exists.
-        void generateAndSaveOfferLetter(internshipTargetId).catch((err) => {
+        void generateAndSaveOfferLetter(internshipTargetId, undefined, { force: true }).catch((err) => {
           console.warn("Could not regenerate offer letter on student update:", err);
         });
       } else {

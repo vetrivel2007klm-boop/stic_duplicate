@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import {
   CreateBucketCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
   PutObjectCommand,
@@ -208,4 +209,27 @@ export async function internshipFileUrls(internship: InternshipFileColumns | nul
     fileUrl(internship?.projectDocUrl),
   ]);
   return { offer, signedOffer, od, cert, projectDoc };
+}
+
+/** Best-effort removal of a previously stored file (local fallback or S3/Supabase object). */
+export async function deleteFile(stored: string | null | undefined): Promise<void> {
+  if (!stored) return;
+  try {
+    if (stored.startsWith("/api/storage/local/")) {
+      const relative = stored.slice("/api/storage/local/".length).replace(/^\/+/, "");
+      const root = path.resolve(/*turbopackIgnore: true*/ getLocalUploadsRoot());
+      const target = path.resolve(/*turbopackIgnore: true*/ root, relative);
+      if (target.startsWith(`${root}${path.sep}`) && fs.existsSync(/*turbopackIgnore: true*/ target)) {
+        fs.unlinkSync(/*turbopackIgnore: true*/ target);
+      }
+      return;
+    }
+
+    const key = toObjectKey(stored);
+    if (!key) return;
+    const { client, config } = getStorage();
+    await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
+  } catch (err) {
+    console.warn("Could not remove previous stored file:", stored, err);
+  }
 }
