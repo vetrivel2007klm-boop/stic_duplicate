@@ -8,15 +8,15 @@ PostgreSQL and MinIO.
 
 | Service         | Image / Build                         | Host port   | Purpose                                              |
 |-----------------|---------------------------------------|-------------|------------------------------------------------------|
-| `studb`         | `postgres:16`                         | `5433`      | PostgreSQL database (container port 5432)            |
-| `minio`         | `minio/minio`                         | `9000/9001` | S3-compatible storage; local stand-in for R2         |
-| `createbuckets` | `minio/mc`                            | –           | Creates the private `student-management` bucket      |
-| `migrate`       | `./frontend/Dockerfile` (`migrator`)  | –           | Applies Prisma migrations, then exits                |
-| `app`           | `./frontend/Dockerfile` (`runner`)    | `3000`      | Next.js production server (UI + `/api/*`)            |
+| `studb`         | `./infra/db/Dockerfile`               | `5433`      | PostgreSQL 16 database (persisted in `stic_postgres_data`) |
+| `minio`         | `minio/minio`                         | `9000/9001` | S3-compatible storage (persisted in `minio_data`)         |
+| `migrate`       | `./frontend/Dockerfile` (`migrator`)  | –           | Applies Prisma migrations & seed, then exits               |
+| `db-view`       | `./frontend/Dockerfile` (`studio`)    | `5555`      | Prisma Studio visual DB viewer                             |
+| `app`           | `./frontend/Dockerfile` (`runner`)    | `3000`      | Next.js production server (UI + `/api/*`)                  |
+| `backup`        | `postgres:16-alpine`                  | –           | Nightly `pg_dump` backups into `backups` volume            |
 
 ### Startup order
-`studb` (healthy) → `migrate` (completed) and `minio` (healthy) → `createbuckets`
-(completed) → `app`.
+`studb` (healthy) → `migrate` (completed) and `minio` (healthy) → `app`. The app automatically creates the `student-management` MinIO bucket on first use.
 
 ## Run
 

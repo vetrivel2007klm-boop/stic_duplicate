@@ -27,7 +27,7 @@ RUN npm run build
 # Keeps the Prisma CLI and dev dependencies out of the runtime image.
 # ----------------------------------------------------------------------------
 FROM builder AS migrator
-CMD ["node", "prisma/deploy.mjs"]
+CMD ["sh", "-c", "node prisma/deploy.mjs && npx prisma db seed"]
 
 # ----------------------------------------------------------------------------
 # Studio: web UI for viewing and editing database records (Prisma Studio)
@@ -51,7 +51,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 
 RUN apt-get update -y && apt-get install -y --no-install-recommends openssl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app/.local-uploads
 
 COPY --from=builder /app/public ./public
 
@@ -60,9 +61,14 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 
-# Generated Prisma client (incl. query engine) and schema
+# Generated Prisma client, schema, and CLI (for optional AUTO_MIGRATE=true on deploy)
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
+COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
+COPY --from=builder /app/node_modules/.bin/prisma ./node_modules/.bin/prisma
 COPY --from=builder /app/prisma ./prisma
+
+VOLUME ["/app/.local-uploads"]
 
 EXPOSE 3000
 
@@ -72,4 +78,4 @@ ENV HOSTNAME="0.0.0.0"
 HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=5 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "server.js"]
+CMD ["sh", "-c", "if [ \"$AUTO_MIGRATE\" = \"true\" ]; then node prisma/deploy.mjs; fi && exec node server.js"]
