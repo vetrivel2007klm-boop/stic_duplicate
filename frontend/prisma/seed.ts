@@ -145,8 +145,13 @@ async function seed() {
     projectMap[demoProject.name] = project.id;
   }
 
-  if (process.env.SEED_DEMO_STUDENTS !== 'true') {
-    console.log('Skipping demo student records (set SEED_DEMO_STUDENTS=true to include them).');
+  const existingStudentCount = await prisma.student.count();
+  const shouldSeedDemoStudents =
+    process.env.SEED_DEMO_STUDENTS === 'true' ||
+    (process.env.SEED_DEMO_STUDENTS !== 'false' && existingStudentCount === 0);
+
+  if (!shouldSeedDemoStudents) {
+    console.log(`Skipping demo student records (${existingStudentCount} students already exist).`);
     console.log('Database seeding finished.');
     return;
   }

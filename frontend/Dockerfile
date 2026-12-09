@@ -19,15 +19,15 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # Inlined into the browser bundle at build time: "mock" uses a fake printer instead of Web Serial.
 ARG NEXT_PUBLIC_PRINTER_MODE=serial
 ENV NEXT_PUBLIC_PRINTER_MODE=$NEXT_PUBLIC_PRINTER_MODE
-# Runs `prisma generate && next build`. No database or storage access is needed at build time.
-RUN npm run build
+# Runs `prisma generate && next build`, plus compiles seed.ts for zero-dependency runtime seeding.
+RUN npm run build && npx esbuild prisma/seed.ts --bundle --platform=node --format=cjs --external:@prisma/client --external:bcryptjs --outfile=prisma/seed.cjs
 
 # ----------------------------------------------------------------------------
-# Migrator: one-off job that applies Prisma migrations (and can run the seed).
+# Migrator: one-off job that applies Prisma migrations (and runs the seed).
 # Keeps the Prisma CLI and dev dependencies out of the runtime image.
 # ----------------------------------------------------------------------------
 FROM builder AS migrator
-CMD ["sh", "-c", "node prisma/deploy.mjs && npx prisma db seed"]
+CMD ["sh", "-c", "node prisma/deploy.mjs && node prisma/seed.cjs"]
 
 # ----------------------------------------------------------------------------
 # Studio: web UI for viewing and editing database records (Prisma Studio)
@@ -74,8 +74,10 @@ EXPOSE 3000
 
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
+ENV AUTO_MIGRATE=true
+ENV AUTO_SEED=true
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=5 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["sh", "-c", "if [ \"$AUTO_MIGRATE\" = \"true\" ]; then node prisma/deploy.mjs; fi && exec node server.js"]
+CMD ["sh", "-c", "if [ \"$AUTO_MIGRATE\" = \"true\" ]; then node prisma/deploy.mjs; fi && if [ \"$AUTO_SEED\" = \"true\" ]; then node prisma/seed.cjs; fi && exec node server.js"]
