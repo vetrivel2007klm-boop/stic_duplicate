@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { Student, AttendanceLog } from "./types";
-import { api, clearClientSessionCache, DB_UPDATED_EVENT, peekCachedGet } from "./api";
+import { api, clearClientSessionCache, DB_UPDATED_EVENT, isTokenUnexpiredLocally, peekCachedGet } from "./api";
 
 interface AppState {
   isAuthenticated: boolean;
@@ -96,7 +96,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const token = localStorage.getItem("token");
-    if (token) {
+    if (token && isTokenUnexpiredLocally()) {
       const role = localStorage.getItem("role");
       if (role === "ADMIN" || role === "MENTOR") {
         const snap = peekCachedGet<Student[]>(role === "MENTOR" ? "mentor:students" : "students:active");
@@ -105,12 +105,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       }
       dispatch({ type: "LOGIN" });
+    } else if (token) {
+      dispatch({ type: "LOGOUT" });
     }
   }, []);
 
   const loadStudents = useCallback(async (silent = false) => {
     if (studentsRequestRef.current) {
       return studentsRequestRef.current;
+    }
+    if (typeof window !== "undefined" && /^\/(login|student-login)(\/|$)/.test(window.location.pathname)) {
+      return;
     }
     if (silent && lastStudentsLoadedAtRef.current > 0 && Date.now() - lastStudentsLoadedAtRef.current < 15_000) {
       return;
@@ -119,7 +124,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const request = (async () => {
       const role = localStorage.getItem('role');
       const token = localStorage.getItem('token');
-      if (!token || (role !== 'ADMIN' && role !== 'MENTOR')) {
+      if (!token || !isTokenUnexpiredLocally() || (role !== 'ADMIN' && role !== 'MENTOR')) {
+        if (token && !isTokenUnexpiredLocally()) {
+          dispatch({ type: "LOGOUT" });
+        }
         return;
       }
       if (!silent) dispatch({ type: "SET_LOADING", payload: true });
@@ -129,6 +137,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         dispatch({ type: "SET_STUDENTS", payload: students });
         dispatch({ type: "SET_ERROR", payload: null });
       } catch (err) {
+        if (!localStorage.getItem('token')) {
+          dispatch({ type: "LOGOUT" });
+          return;
+        }
         dispatch({ type: "SET_ERROR", payload: err instanceof Error ? err.message : "Failed to load students" });
       } finally {
         if (!silent) dispatch({ type: "SET_LOADING", payload: false });

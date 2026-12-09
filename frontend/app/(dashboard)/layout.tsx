@@ -69,7 +69,7 @@ export default function DashboardLayout({
       if (!valid) {
         setIsValid(false);
         setAuthChecked(true);
-        localStorage.removeItem("token");
+        dispatch({ type: "LOGOUT" });
         router.replace("/login");
         return;
       }
