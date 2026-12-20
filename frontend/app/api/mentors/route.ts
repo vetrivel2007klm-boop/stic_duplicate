@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
 import { deriveMentorPassword, MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
 import { appCache } from "@/lib/server/tokens/cache";
-import { sendMentorWelcomeEmail } from "@/lib/server/email";
+import { runInBackgroundEmail, sendMentorWelcomeEmail } from "@/lib/server/email";
 import { validateMentorEmail, validateName, validatePhone } from "@/lib/validation";
 
 export async function GET(request: Request) {
@@ -67,13 +67,13 @@ export async function POST(request: Request) {
       data: { userId: user.id, name, email, phone },
     });
 
-    void sendMentorWelcomeEmail({
-      toEmail: email,
-      mentorName: name,
-      initialPassword,
-    }).catch((err) => {
-      console.warn("Mentor created, but credentials email failed:", err);
-    });
+    runInBackgroundEmail(`Mentor welcome email (${email})`, () =>
+      sendMentorWelcomeEmail({
+        toEmail: email,
+        mentorName: name,
+        initialPassword,
+      })
+    );
 
     return Response.json(await formatMentor(mentor), { status: 201 });
   });

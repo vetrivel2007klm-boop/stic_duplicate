@@ -6,8 +6,8 @@ import { isUuid } from "./access";
 import { requireUser } from "./auth";
 import { HttpError, handle, optionalInt, presentId, readJson, str } from "./http";
 import { generateAndSaveOfferLetter } from "./internships";
-import { sendStudentWelcomeEmail } from "./email";
-import { STUDENT_FORMAT_INCLUDE, formatStudent } from "./format";
+import { runInBackgroundEmail, sendStudentWelcomeEmail } from "./email";
+import { STUDENT_FORMAT_INCLUDE, dateOnly, formatStudent } from "./format";
 import { appCache } from "./tokens/cache";
 import { addInternshipWorkingDaysDate, calculateInternshipDays, formatDepartmentShort, toRomanYear } from "@/lib/studentDisplay";
 import { validateEmail, validateName, validatePhone, validateRegNo, validateStudentIdForCollege, validateUniversityRollNo } from "@/lib/validation";
@@ -209,24 +209,27 @@ export function handleCreateStudent(request: Request): Promise<Response> {
       const createdInternshipId = createdUser.internships[0]?.id;
 
       if (createdInternshipId) {
-        // Generate & upload initial offer letter asynchronously, then email login credentials + PDF.
-        void generateAndSaveOfferLetter(createdInternshipId)
-          .then((offer) =>
-            sendStudentWelcomeEmail({
-              toEmail: email,
-              studentName: name,
-              regNo: registrationNumber,
-              initialPassword,
-              projectName: offer.projectName,
-              startDate: offer.startDate,
-              endDate: offer.endDate,
-              offerLetterPdf: offer.pdf,
-              offerLetterFilename: `Offer_Letter_${registrationNumber}.pdf`,
-            })
-          )
-          .catch((err) => {
-            console.warn("Student created, but auto offer letter / welcome email failed:", err);
+        // Run via `after()` so serverless deployments wait for offer PDF generation & welcome email delivery.
+        runInBackgroundEmail(`Student welcome email (${registrationNumber})`, async () => {
+          let offer: Awaited<ReturnType<typeof generateAndSaveOfferLetter>> | null = null;
+          try {
+            offer = await generateAndSaveOfferLetter(createdInternshipId);
+          } catch (offerErr) {
+            console.error("Auto offer letter generation failed; sending login credentials anyway:", offerErr);
+          }
+
+          return sendStudentWelcomeEmail({
+            toEmail: email,
+            studentName: name,
+            regNo: registrationNumber,
+            initialPassword,
+            projectName: offer?.projectName ?? null,
+            startDate: offer?.startDate ?? dateOnly(start),
+            endDate: offer?.endDate ?? dateOnly(end),
+            offerLetterPdf: offer && offer.pdf.length > 0 ? offer.pdf : undefined,
+            offerLetterFilename: `Offer_Letter_${registrationNumber}.pdf`,
           });
+        });
       }
 
       return Response.json(await formatStudent(createdStudent, { skipAttendanceQuery: true }), { status: 201 });

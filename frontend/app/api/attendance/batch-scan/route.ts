@@ -15,7 +15,13 @@ export async function POST(request: Request) {
     const mode = body.mode === "checkout" ? "checkout" : "checkin";
     const halfDay = typeof body.is_half_day === "boolean" ? body.is_half_day : undefined;
     const date = str(body.date);
-    const targetDateStr = (date || new Date().toISOString().split("T")[0]).slice(0, 10);
+    const todayIst = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const targetDateStr = (date || todayIst).slice(0, 10);
     const scanDate = new Date(targetDateStr);
 
     const normalizedCodes = Array.from(

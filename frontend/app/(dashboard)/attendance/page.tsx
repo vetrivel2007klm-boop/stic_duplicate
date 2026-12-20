@@ -31,7 +31,7 @@ interface ScanResult {
 }
 
 export default function AttendancePage() {
-  const { state, getAttendanceForDate, loadStudents, loadAttendanceForDate } = useApp();
+  const { state, getAttendanceForDate, loadStudents, loadAttendanceForDate, saveAttendance } = useApp();
   const { students } = state;
 
   const now = new Date();
@@ -77,6 +77,8 @@ export default function AttendancePage() {
   const [notFound, setNotFound] = useState<string[]>([]);
   const [notEligibleList, setNotEligibleList] = useState<string[]>([]);
   const [updatingHalfDayId, setUpdatingHalfDayId] = useState<string | null>(null);
+  const [savingAttendanceId, setSavingAttendanceId] = useState<string | null>(null);
+  const [markingUnmarkedAbsent, setMarkingUnmarkedAbsent] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -145,6 +147,71 @@ export default function AttendancePage() {
     }
   };
 
+  const handleMarkStatus = async (studentId: string, isPresent: boolean) => {
+    setSavingAttendanceId(studentId);
+    try {
+      const existing = attendanceMap.get(studentId);
+      await saveAttendance([
+        {
+          studentId,
+          date: selectedDate,
+          isPresent,
+          isNightStay: existing?.isNightStay ?? false,
+          isHalfDay: isPresent ? (existing?.isHalfDay ?? false) : false,
+        },
+      ]);
+      setFeedbackMsg({
+        type: "success",
+        text: isPresent
+          ? "Marked student present."
+          : "Marked student absent and queued notification email.",
+      });
+      clearFeedback();
+    } catch (err) {
+      setFeedbackMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to save attendance",
+      });
+      clearFeedback();
+    } finally {
+      setSavingAttendanceId(null);
+    }
+  };
+
+  const unmarkedStudents = useMemo(
+    () => sortedStudents.filter((s) => !attendanceMap.has(s.id)),
+    [sortedStudents, attendanceMap]
+  );
+
+  const handleMarkUnmarkedAbsent = async () => {
+    if (unmarkedStudents.length === 0) return;
+    setMarkingUnmarkedAbsent(true);
+    try {
+      await saveAttendance(
+        unmarkedStudents.map((s) => ({
+          studentId: s.id,
+          date: selectedDate,
+          isPresent: false,
+          isNightStay: false,
+          isHalfDay: false,
+        }))
+      );
+      setFeedbackMsg({
+        type: "success",
+        text: `Marked ${unmarkedStudents.length} unmarked student${unmarkedStudents.length !== 1 ? "s" : ""} absent and queued email alerts.`,
+      });
+      clearFeedback();
+    } catch (err) {
+      setFeedbackMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to mark absent",
+      });
+      clearFeedback();
+    } finally {
+      setMarkingUnmarkedAbsent(false);
+    }
+  };
+
   const processScan = async () => {
     const raw = scanInput.trim().replace(/,+$/, ""); // trim trailing commas
     if (!raw) return;
@@ -210,7 +277,7 @@ export default function AttendancePage() {
   };
 
   const isWeekend = () => {
-    const day = new Date(selectedDate).getDay();
+    const day = new Date(`${selectedDate}T00:00:00`).getDay();
     return day === 0 || day === 6;
   };
 
@@ -480,7 +547,7 @@ export default function AttendancePage() {
             className="text-[13px] font-semibold text-text-primary"
             style={{ fontFamily: "Sora, sans-serif" }}
           >
-            {new Date(selectedDate).toLocaleDateString("en-IN", {
+            {new Date(`${selectedDate}T00:00:00`).toLocaleDateString("en-IN", {
               weekday: "long",
               day: "2-digit",
               month: "long",
@@ -488,7 +555,22 @@ export default function AttendancePage() {
             })}{" "}
             — {presentCount} Present
           </h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {unmarkedStudents.length > 0 && (
+              <button
+                type="button"
+                onClick={handleMarkUnmarkedAbsent}
+                disabled={markingUnmarkedAbsent}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-danger-light text-danger hover:bg-danger/15 text-[11px] font-semibold border border-danger/20 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap"
+                style={{ fontFamily: "Sora, sans-serif" }}
+                title="Mark all currently unmarked eligible students as Absent and send absence email alerts"
+              >
+                <UserX size={13} />
+                {markingUnmarkedAbsent
+                  ? "Saving..."
+                  : `Mark ${unmarkedStudents.length} Unmarked Absent`}
+              </button>
+            )}
             <div className="flex items-center justify-center bg-primary-light rounded-lg px-2.5 py-2 flex-shrink-0">
               <Search size={14} className="text-primary" />
             </div>
@@ -587,7 +669,7 @@ export default function AttendancePage() {
                       ) : (
                         <span>Status: {s.status}</span>
                       )}
-                      {log && isPresent && (
+                      {log && isPresent ? (
                         <button
                           type="button"
                           onClick={() => handleToggleHalfDay(log.id, !log.isHalfDay)}
@@ -605,6 +687,27 @@ export default function AttendancePage() {
                         >
                           {log.isHalfDay ? "Half Day (0.5)" : "Full Day (1.0)"}
                         </button>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleMarkStatus(s.id, true)}
+                            disabled={savingAttendanceId === s.id}
+                            className="px-2 py-0.5 rounded font-semibold border border-success/30 bg-success-light/40 text-success cursor-pointer text-[10px] disabled:opacity-50"
+                          >
+                            Present
+                          </button>
+                          {(!log || log.isPresent) && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkStatus(s.id, false)}
+                              disabled={savingAttendanceId === s.id}
+                              className="px-2 py-0.5 rounded font-semibold border border-danger/30 bg-danger-light text-danger cursor-pointer text-[10px] disabled:opacity-50"
+                            >
+                              Absent
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -616,7 +719,7 @@ export default function AttendancePage() {
             <table className="w-full hidden lg:table">
               <thead>
                 <tr className="border-b border-border-light">
-                  {["Student", "Department", "Check-in", "Day Type (Full / Half)", ""].map(
+                  {["Student", "Department", "Check-in", "Status / Day Type", ""].map(
                     (h) => (
                       <th
                         key={h}
@@ -708,10 +811,32 @@ export default function AttendancePage() {
           >
             {log.isHalfDay ? "Half Day (0.5)" : "Full Day (1.0)"}
           </button>
-        ) : log && !log.isPresent ? (
-          <span className="inline-flex px-2 py-0.5 rounded bg-danger-light text-danger text-[10px] font-semibold">Absent</span>
         ) : (
-          <span className="text-text-muted">—</span>
+          <div className="flex items-center gap-1.5">
+            {log && !log.isPresent && (
+              <span className="inline-flex px-2 py-0.5 rounded bg-danger-light text-danger text-[10px] font-semibold mr-1">
+                Absent
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => handleMarkStatus(s.id, true)}
+              disabled={savingAttendanceId === s.id}
+              className="px-2 py-1 rounded-md font-semibold border border-success/30 bg-success-light/40 text-success hover:bg-success-light cursor-pointer text-[10px] disabled:opacity-50"
+            >
+              Present
+            </button>
+            {!log && (
+              <button
+                type="button"
+                onClick={() => handleMarkStatus(s.id, false)}
+                disabled={savingAttendanceId === s.id}
+                className="px-2 py-1 rounded-md font-semibold border border-danger/30 bg-danger-light text-danger hover:bg-danger/15 cursor-pointer text-[10px] disabled:opacity-50"
+              >
+                Absent
+              </button>
+            )}
+          </div>
         )}
       </td>
 

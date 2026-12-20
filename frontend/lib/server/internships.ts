@@ -5,7 +5,7 @@ import { dateOnly } from "./format";
 import { HttpError } from "./http";
 import { generateCompletionCertificatePdf, generateOfferLetterPdf } from "./pdf";
 import { STORAGE_DIRECTORIES, deleteFile, fileUrl, internshipFileUrls, uploadFile } from "./storage";
-import { sendCompletionCertificateEmail } from "./email";
+import { runInBackgroundEmail, sendCompletionCertificateEmail } from "./email";
 import { calculateInternshipDays } from "@/lib/studentDisplay";
 
 export const INTERNSHIP_LIST_INCLUDE = {
@@ -603,18 +603,18 @@ export async function generateAndSaveCompletionCertificate(
   }
 
   // Notify student with the Completion Certificate PDF attached while keeping save instant.
-  void sendCompletionCertificateEmail({
-    toEmail: internship.user.email,
-    studentName: student?.name || "Student",
-    regNo: student?.regNo || student?.idNo || "N/A",
-    projectName: internship.project?.name || student?.domain || "STIC Internship",
-    startDate: dateOnly(internship.startDate),
-    endDate: dateOnly(internship.endDate),
-    certificatePdf: pdf,
-    certificateFilename: filename,
-  }).catch((err) => {
-    console.warn("Completion certificate saved, but student email notification failed:", err);
-  });
+  runInBackgroundEmail(`Completion certificate email (${student?.regNo || internship.stuId})`, () =>
+    sendCompletionCertificateEmail({
+      toEmail: internship.user.email,
+      studentName: student?.name || "Student",
+      regNo: student?.regNo || student?.idNo || "N/A",
+      projectName: internship.project?.name || student?.domain || "STIC Internship",
+      startDate: dateOnly(internship.startDate),
+      endDate: dateOnly(internship.endDate),
+      certificatePdf: pdf,
+      certificateFilename: filename,
+    })
+  );
 
   return { key, url: await fileUrl(key) };
 }

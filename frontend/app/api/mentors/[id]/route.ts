@@ -2,7 +2,7 @@ import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
 import { deriveMentorPassword, MENTOR_STUDENTS_INCLUDE, formatMentor } from "@/lib/server/mentors";
-import { sendMentorWelcomeEmail } from "@/lib/server/email";
+import { runInBackgroundEmail, sendMentorWelcomeEmail } from "@/lib/server/email";
 import { validateEmail, validateMentorEmail, validateName, validatePhone } from "@/lib/validation";
 
 type Params = { params: Promise<{ id: string }> };
@@ -61,13 +61,13 @@ export async function PUT(request: Request, { params }: Params) {
       await prisma.user.update({ where: { id: existing.userId }, data: { email: nextEmail } }).catch((error) => {
         console.warn("Could not update mentor login email:", error);
       });
-      void sendMentorWelcomeEmail({
-        toEmail: nextEmail,
-        mentorName: nextName,
-        initialPassword: deriveMentorPassword(nextName),
-      }).catch((err) => {
-        console.warn("Mentor email updated, but welcome email failed:", err);
-      });
+      runInBackgroundEmail(`Mentor updated email (${nextEmail})`, () =>
+        sendMentorWelcomeEmail({
+          toEmail: nextEmail,
+          mentorName: nextName,
+          initialPassword: deriveMentorPassword(nextName),
+        })
+      );
     }
 
     return Response.json(await formatMentor(updated));

@@ -1096,7 +1096,7 @@ export const api = {
       headers: getAuthHeaders(),
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error("Failed to save attendance");
+    if (!res.ok) throw await getResponseError(res, "Failed to save attendance");
   },
 
   async updateNightStay(attendanceId: number, isNightStay: boolean): Promise<AttendanceLog> {

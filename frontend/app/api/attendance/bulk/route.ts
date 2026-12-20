@@ -2,7 +2,7 @@ import { prisma } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { HttpError, handle, readJson, str } from "@/lib/server/http";
 import { isInternshipAttendanceEligible, syncInternshipStatusByStudentIds } from "@/lib/server/internships";
-import { sendAbsenceNotificationEmail } from "@/lib/server/email";
+import { runInBackgroundEmail, sendAbsenceNotificationEmail } from "@/lib/server/email";
 
 type AttendanceInput = Record<string, unknown>;
 
@@ -116,8 +116,8 @@ export async function POST(request: Request) {
 
     const newlyAbsent = Array.from(newlyAbsentMap.values());
     if (newlyAbsent.length > 0) {
-      void notifyAbsentStudents(newlyAbsent).catch((err) => {
-        console.warn("Attendance saved, but absence notification email failed:", err);
+      runInBackgroundEmail(`Absence notifications (${newlyAbsent.length})`, async () => {
+        await notifyAbsentStudents(newlyAbsent);
       });
     }
 

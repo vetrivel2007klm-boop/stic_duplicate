@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import nodemailer from "nodemailer";
 
 export interface EmailAttachmentInput {
@@ -135,7 +136,7 @@ export async function sendBrevoEmail(params: {
           "api-key": apiKey,
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(25_000),
       });
 
       if (response.ok) {
@@ -155,7 +156,7 @@ export async function sendBrevoEmail(params: {
   }
 
   if (hasSmtp) {
-    return sendViaSmtp({
+    const smtpResult = await sendViaSmtp({
       recipient,
       toName: params.toName,
       subject: params.subject,
@@ -163,10 +164,40 @@ export async function sendBrevoEmail(params: {
       textContent: params.textContent,
       attachments: params.attachments,
     });
+    if (smtpResult.sent) return smtpResult;
+    const combinedReason = brevoReason ? `Brevo: ${brevoReason}; SMTP: ${smtpResult.reason}` : smtpResult.reason;
+    console.error(`[Email] All providers failed for "${params.subject}" to ${recipient}: ${combinedReason}`);
+    return { sent: false, reason: combinedReason };
   }
 
-  console.warn(`[Email] Skipped email "${params.subject}" to ${recipient}: ${brevoReason}`);
+  console.warn(`[Email] Skipped/failed email "${params.subject}" to ${recipient}: ${brevoReason}`);
   return { sent: false, skipped: !apiKey || !senderEmail, reason: brevoReason };
+}
+
+/**
+ * Runs an email task via Next.js `after()` so serverless runtimes (e.g. Vercel)
+ * do not terminate before PDF generation / SMTP / Brevo delivery completes.
+ */
+export function runInBackgroundEmail(
+  taskName: string,
+  task: () => Promise<SendEmailResult | void>
+): void {
+  const execute = async () => {
+    try {
+      const result = await task();
+      if (result && !result.sent && !result.skipped) {
+        console.error(`[Email] ${taskName} failed: ${result.reason || "Unknown delivery error"}`);
+      }
+    } catch (err) {
+      console.error(`[Email] ${taskName} threw error:`, err);
+    }
+  };
+
+  try {
+    after(execute);
+  } catch {
+    void execute();
+  }
 }
 
 export async function sendStudentWelcomeEmail(params: {
